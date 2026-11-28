@@ -69,6 +69,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .ex.done .nm{text-decoration:line-through;color:var(--mute)}
 .ex input.w{padding:8px;text-align:right}
 .edit{border:1px dashed var(--rule);border-radius:12px;padding:12px;margin-top:12px}
+.csearch{display:flex;gap:8px}.csearch input{flex:1;min-width:0}
+.cpick{display:flex;justify-content:space-between;align-items:center;gap:10px;border:2px solid var(--acc);border-radius:12px;padding:10px 12px;margin-top:10px}
+.cpick>span{display:flex;flex-direction:column}
+.attr{font-size:12px}.attr a{color:var(--mute)}
 .scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
 .pars{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;margin-bottom:6px}
 .pb{border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:4px 0;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;color:var(--ink)}
@@ -557,6 +561,53 @@ async function formTips(di,ei){
 
 /* ---------- scorecard ---------- */
 let scD=null,scView=null,scGrid=false;
+let cq='',cres=null,cbusy=false,cdet=null,cerr='';
+async function apiGet(path){
+  const {data:{session}}=await sb.auth.getSession();
+  const r=await fetch(path,{headers:{Authorization:'Bearer '+(session?session.access_token:'')}});
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok){const e=new Error(j.error||'Request failed');e.code=j.code||'failed';throw e}
+  return j;
+}
+async function courseSearch(params){
+  if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
+  cbusy=true;cerr='';cdet=null;render();
+  try{const j=await apiGet('/api/courses?'+new URLSearchParams(params));cres=j.courses||[];if(!cres.length)cerr='No courses found. Try a shorter name, or type the course name below.'}
+  catch(e){cres=null;cerr=e.code==='rate_limited'?'Course search is busy. Try again in a minute.':e.code==='auth'?'Sign in again to search courses.':'Course search isn\'t available right now. You can still type the course name and pars below.'}
+  cbusy=false;render();
+}
+async function coursePick(id){
+  cbusy=true;cerr='';render();
+  try{const j=await apiGet('/api/courses?id='+encodeURIComponent(id));cdet=j.course;
+    if(!cdet.tees.length&&cdet.holes.length){applyCourse(cdet,null)}
+    else if(!cdet.tees.length&&!cdet.holes.length){cerr='No scorecard for this course yet. Its name is filled in; set the pars below.';scD.course=cdet.name;scD.meta={id:cdet.id};cdet=null;cres=null}}
+  catch(e){cerr='Couldn\'t load that course. Try again, or enter it by hand.'}
+  cbusy=false;render();
+}
+function applyCourse(c,ti){
+  const t=ti==null?null:c.tees[ti],hs=c.holes,by=n=>hs.find(x=>x.n===n);
+  const nine=hs.length&&hs.every(x=>x.n<=9);
+  const pars=Array.from({length:18},(_,i)=>{const x=by(nine?(i%9)+1:i+1);return x&&x.par>=3&&x.par<=6?x.par:(scD.pars[i]||4)});
+  const hcp=Array.from({length:18},(_,i)=>{const x=by(nine?(i%9)+1:i+1);return x&&x.hcp?x.hcp:null});
+  const ky=t?[t.key,t.color,String(t.name).toLowerCase()].filter(Boolean):[];
+  const yds=Array.from({length:18},(_,i)=>{const x=by(nine?(i%9)+1:i+1);if(!x||!t)return null;for(const k of ky)if(x.yds[k])return x.yds[k];return null});
+  scD.course=c.name;scD.pars=pars;
+  scD.meta={id:c.id,city:c.city,state:c.state,nine,hcp:hcp.some(Boolean)?hcp:null,yds:yds.some(Boolean)?yds:null,
+    tee:t?{name:t.name,gender:t.gender,rating:t.rating,slope:t.slope,yardage:t.yardage}:null};
+  cdet=null;cres=null;cerr=nine?'This is a 9-hole course, so holes 10–18 repeat the front nine.':'';
+}
+const teeLine=t=>t?[t.name+(t.gender?' ('+t.gender.toLowerCase()+')':''),t.yardage?t.yardage.toLocaleString()+' yds':'',t.rating&&t.slope?t.rating+' / '+t.slope:''].filter(Boolean).join(' · '):'';
+function courseFinder(d){
+  if(d.meta&&d.meta.id)return`<div class="cpick"><span><b>${esc(d.course)}</b><span class="note">${esc([d.meta.city,d.meta.state].filter(Boolean).join(', '))}${d.meta.tee?' · '+esc(teeLine(d.meta.tee)):''}</span></span><button class="btn alt sm" id="cchange">Change</button></div>${cerr?`<p class="note">${esc(cerr)}</p>`:''}`;
+  let s=`<label for="csq">Find your course</label><div class="csearch"><input id="csq" type="search" enterkeyhint="search" value="${esc(cq)}" placeholder="Course name, e.g. Pecan Valley" autocomplete="off"><button class="btn" id="csgo"${cbusy?' disabled':''}>Search</button></div>
+    <button class="linkb" id="csnear">Show courses near me</button>`;
+  if(cbusy)s+=`<p class="note">Searching…</p>`;
+  else if(cdet)s+=`<div class="libl"><p><b>${esc(cdet.name)}</b> <span class="note">— pick your tees</span></p>${cdet.tees.map((t,i)=>`<button class="li" data-ctee="${i}"><span><b>${esc(t.name)}${t.gender?' <span class="note">'+esc(t.gender)+'</span>':''}</b><span class="note">${esc([t.yardage?t.yardage.toLocaleString()+' yds':'',t.rating&&t.slope?'Rating '+t.rating+' · Slope '+t.slope:'No rating listed'].filter(Boolean).join(' · '))}</span></span><i>›</i></button>`).join('')}<button class="linkb" id="cback">Back to results</button></div>`;
+  else if(cres&&cres.length)s+=`<div class="libl">${cres.map(c=>`<button class="li" data-cpick="${esc(c.id)}"><span><b>${esc(c.name)}</b><span class="note">${esc([c.city,c.state].filter(Boolean).join(', '))}${c.par?' · par '+c.par:''}${c.holes?' · '+c.holes+' holes':''}${c.dist!=null?' · '+c.dist.toFixed(1)+' mi':''}</span></span><i>›</i></button>`).join('')}</div>`;
+  if(cerr)s+=`<p class="note">${esc(cerr)}</p>`;
+  if(cres||cdet)s+=`<p class="note attr">Course data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL), via <a href="https://opengolfapi.org" target="_blank" rel="noopener">OpenGolfAPI</a>. Check pars and ratings against the course's own scorecard.</p>`;
+  return s+`<label for="scc">Or type the course name</label><input id="scc" data-scd="course" value="${esc(d.course)}" placeholder="Course name">`;
+}
 const newDraft=()=>({course:'',pars:Array(18).fill(4),format:'individual',scoring:'stroke',sides:[{name:'Me',members:''},{name:'',members:''},{name:'',members:''},{name:'',members:''}]});
 const activeCard=()=>Object.values(S.cards).filter(c=>!c.done).sort((a,b)=>b.t-a.t)[0]||null;
 const nSides=c=>c.scoring==='match'?2:(c.format==='scramble'?4:4);
@@ -581,7 +632,9 @@ function gridHTML(c){
   const cell=(c2,h)=>{const v=c.scores[c2][h];if(!v)return'<td></td>';const d=v-par[h];return`<td><span class="sc ${d<=-2?'eg':d===-1?'bd':d===1?'bg':d>=2?'db':''}${c.scoring==='match'&&holeWinner(c,h)===c2?' won':''}">${v}</span></td>`};
   const sub=(i,a,b)=>seg(a,b).reduce((t,h)=>t+(c.scores[i][h]||0),0)||'';
   const half=(a,b,lab)=>`<table class="grid"><thead><tr><th>Hole</th>${seg(a,b).map(i=>`<th>${i+1}</th>`).join('')}<th>${lab}</th>${b===18?'<th>Tot</th>':''}</tr></thead><tbody>
+    ${c.meta&&c.meta.yds?`<tr class="par"><td>Yds</td>${seg(a,b).map(i=>`<td>${c.meta.yds[i]||''}</td>`).join('')}<td>${seg(a,b).reduce((t,i)=>t+(c.meta.yds[i]||0),0)||''}</td>${b===18?`<td>${c.meta.yds.reduce((t,v)=>t+(v||0),0)||''}</td>`:''}</tr>`:''}
     <tr class="par"><td>Par</td>${seg(a,b).map(i=>`<td>${par[i]}</td>`).join('')}<td>${ps(a,b)}</td>${b===18?`<td>${ps(0,18)}</td>`:''}</tr>
+    ${c.meta&&c.meta.hcp?`<tr class="par"><td>HCP</td>${seg(a,b).map(i=>`<td>${c.meta.hcp[i]||''}</td>`).join('')}<td></td>${b===18?'<td></td>':''}</tr>`:''}
     ${c.sides.map((sd,i)=>`<tr><td>${esc(sd.name)}</td>${seg(a,b).map(h=>cell(i,h)).join('')}<td><b>${sub(i,a,b)}</b></td>${b===18?`<td><b>${st[i].tot||''}</b></td>`:''}</tr>`).join('')}</tbody></table>`;
   return`<div class="scroll">${half(0,9,'Out')}${half(9,18,'In')}</div><p class="note">Circle = birdie or better (double circle eagle), square = bogey, filled square = double or worse.${c.scoring==='match'?' Bold green = hole won.':''}</p>`;
 }
@@ -595,7 +648,7 @@ function rCard(){
     <div class="btns"><button class="btn hot" id="scnew">Start a new round</button></div>${pastCards()}</div>`;
   const d=scD,team=d.format==='scramble',n=d.scoring==='match'?2:4,courses=(S.courses.list||[]);
   return`<div class="card"><div class="libh"><h2 style="margin:0">New round</h2><button class="x" id="sccancel" aria-label="Cancel">×</button></div>
-    <label for="scc">Course</label><input id="scc" data-scd="course" value="${esc(d.course)}" placeholder="Course name">
+    ${courseFinder(d)}
     ${courses.length?`<div class="chips">${courses.map((x,i)=>`<button class="chip" data-sccourse="${i}">${esc(x.name)} · par ${x.pars.reduce((a,b)=>a+b,0)}</button>`).join('')}</div>`:''}
     <label>Par for each hole <span class="note">(tap to change: 3 → 4 → 5)</span></label>
     ${[0,9].map(a=>`<div class="pars">${Array.from({length:9},(_,i)=>a+i).map(i=>`<button class="pb p${d.pars[i]}" data-par="${i}"><span>${i+1}</span><b>${d.pars[i]}</b></button>`).join('')}</div>`).join('')}
@@ -620,9 +673,9 @@ function pastCards(){
 function playCard(c){
   const h=c.hole||0,par=c.pars[h],me=c.format==='individual',ms=c.scoring==='match'?matchStatus(c):null,st=cardStats(c);
   const lead=c.scoring==='stroke'?st.filter(s=>s.thru).sort((a,b)=>a.rel-b.rel).map(s=>`<span><b>${esc(s.name)}</b> ${vsPar(s.rel)}${s.thru<18?` <span class="note">thru ${s.thru}</span>`:''}</span>`).join(''):'';
-  let s=`<div class="card sccard"><div class="libh"><div><h2 style="margin:0">${esc(c.course||'Scorecard')}</h2><p class="note" style="margin:2px 0 0">${me?'Individual':'Scramble'} · ${c.scoring==='match'?'Match play':'Stroke play'} · Par ${c.pars.reduce((a,b)=>a+b,0)}</p></div></div>
+  let s=`<div class="card sccard"><div class="libh"><div><h2 style="margin:0">${esc(c.course||'Scorecard')}</h2><p class="note" style="margin:2px 0 0">${me?'Individual':'Scramble'} · ${c.scoring==='match'?'Match play':'Stroke play'} · Par ${c.pars.reduce((a,b)=>a+b,0)}${c.meta&&c.meta.tee?' · '+esc(teeLine(c.meta.tee)):''}</p></div></div>
     <div class="status">${ms?`<b>${esc(ms.text)}</b>`:lead||'<span class="note">Enter scores to see the leaderboard</span>'}</div>
-    <div class="hnav"><button class="mv" data-hole="${h-1}" aria-label="Previous hole"${h?'':' disabled'}>‹</button><div><div class="hn">Hole ${h+1}</div><div class="note">Par ${par}</div></div><button class="mv" data-hole="${h+1}" aria-label="Next hole"${h<17?'':' disabled'}>›</button></div>
+    <div class="hnav"><button class="mv" data-hole="${h-1}" aria-label="Previous hole"${h?'':' disabled'}>‹</button><div><div class="hn">Hole ${h+1}</div><div class="note">Par ${par}${c.meta&&c.meta.yds&&c.meta.yds[h]?' · '+c.meta.yds[h]+' yds':''}${c.meta&&c.meta.hcp&&c.meta.hcp[h]?' · HCP '+c.meta.hcp[h]:''}</div></div><button class="mv" data-hole="${h+1}" aria-label="Next hole"${h<17?'':' disabled'}>›</button></div>
     <p class="note" style="text-align:center;margin:4px 0 0">Tap the grey number to record par, or use − and +.</p>
     <div class="dots">${c.pars.map((p,i)=>`<button class="dot2${i===h?' cur':''}${c.scores.every(x=>x[i])?' done':''}" data-hole="${i}" aria-label="Hole ${i+1}">${i+1}</button>`).join('')}</div>`;
   s+=c.sides.map((sd,i)=>{const v=c.scores[i][h];return`<div class="pr"><div class="pn"><b>${esc(sd.name)}</b>${sd.members?`<span class="note">${esc(sd.members)}</span>`:''}<span class="note">${v?holeName(v,par):'—'} · total ${st[i].tot||0}${st[i].thru?' ('+vsPar(st[i].rel)+')':''}</span></div>
@@ -808,20 +861,27 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(D.pick)editDay(d=>{d.wd=D.pick==='rest'?'rest':D.pick});
   else if(b.id==='edt'){editing=!editing;render()}
   else if(b.id==='ppb')buildPlan();
-  else if(b.id==='scnew'){scD=newDraft();const me=(S.settings.name||'').trim();if(me)scD.sides[0].name=me;render()}
+  else if(b.id==='scnew'){cq='';cres=null;cdet=null;cerr='';scD=newDraft();const me=(S.settings.name||'').trim();if(me)scD.sides[0].name=me;render()}
   else if(b.id==='sccancel'){scD=null;render()}
   else if(b.id==='scclose'){scView=null;render()}
   else if(D.scview){scView=D.scview;render();scrollTo({top:0,behavior:'smooth'})}
   else if(D.par!=null){const i=Number(D.par);scD.pars[i]=scD.pars[i]===5?3:scD.pars[i]+1;render()}
-  else if(D.sccourse!=null){const x=S.courses.list[D.sccourse];scD.course=x.name;scD.pars=x.pars.slice();render()}
+  else if(D.sccourse!=null){const x=S.courses.list[D.sccourse];scD.course=x.name;scD.pars=x.pars.slice();scD.meta=x.meta?cl(x.meta):null;cres=null;cdet=null;cerr='';render()}
+  else if(b.id==='csgo'){const v=($('#csq')||{}).value||cq;cq=v;if(v.trim().length<2){cerr='Type at least 2 letters of the course name.';render();return}courseSearch({q:v.trim()})}
+  else if(b.id==='csnear'){if(!navigator.geolocation){cerr='Location isn\'t available on this device.';render();return}cbusy=true;cerr='';render();
+    navigator.geolocation.getCurrentPosition(p=>courseSearch({lat:p.coords.latitude,lng:p.coords.longitude}),()=>{cbusy=false;cerr='Allow location access to see nearby courses, or search by name.';render()},{timeout:10000,maximumAge:600000})}
+  else if(D.cpick){coursePick(D.cpick)}
+  else if(D.ctee!=null){applyCourse(cdet,Number(D.ctee));render()}
+  else if(b.id==='cback'){cdet=null;render()}
+  else if(b.id==='cchange'){scD.meta=null;cerr='';render()}
   else if(D.scf){scD.format=D.scf;if(D.scf==='scramble'&&scD.sides[0].name==='Me')scD.sides[0].name='';render()}
   else if(D.scs){scD.scoring=D.scs;render()}
   else if(b.id==='scstart'){const d=scD,n=d.scoring==='match'?2:4,team=d.format==='scramble';
     const sides=d.sides.slice(0,n).map((s,i)=>({name:s.name.trim()||(i===0&&!team?'':''),members:team?s.members.trim():''})).filter((s,i)=>s.name||(d.scoring==='match'));
     if(d.scoring==='match'&&sides.some(s=>!s.name)){note('Give both '+(team?'teams':'players')+' a name for match play.');return}
     if(!sides.length){note('Add at least one '+(team?'team':'player')+'.');return}
-    const c={id:uid(),date:dk(),course:d.course.trim().slice(0,60),pars:d.pars.slice(),format:d.format,scoring:d.scoring,sides:sides.map(s=>({name:s.name.slice(0,30),members:s.members.slice(0,80)})),scores:sides.map(()=>Array(18).fill(null)),me:{putts:[],fir:[],gir:[]},hole:0,done:false};
-    if(c.course){const cs=cl(S.courses);cs.list=(cs.list||[]).filter(x=>x.name.toLowerCase()!==c.course.toLowerCase());cs.list.unshift({name:c.course,pars:c.pars});cs.list=cs.list.slice(0,20);put('app/courses',cs)}
+    const c={id:uid(),date:dk(),course:d.course.trim().slice(0,60),pars:d.pars.slice(),format:d.format,scoring:d.scoring,sides:sides.map(s=>({name:s.name.slice(0,30),members:s.members.slice(0,80)})),scores:sides.map(()=>Array(18).fill(null)),me:{putts:[],fir:[],gir:[]},hole:0,done:false,meta:d.meta?cl(d.meta):null};
+    if(c.course){const cs=cl(S.courses);cs.list=(cs.list||[]).filter(x=>x.name.toLowerCase()!==c.course.toLowerCase());cs.list.unshift({name:c.course,pars:c.pars,meta:c.meta||null});cs.list=cs.list.slice(0,20);put('app/courses',cs)}
     if(!team&&sides[0].name){const s=cl(S.settings);if(!s.name){s.name=sides[0].name;put('app/settings',s)}}
     scD=null;scGrid=false;saveCard(c)}
   else if(D.hole!=null){const c=cl(activeCard());c.hole=Math.max(0,Math.min(17,Number(D.hole)));saveCard(c)}
@@ -895,7 +955,9 @@ document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||!t.dataset
   typeT=setTimeout(()=>{if(t.isConnected&&t.value!==t.dataset.sv){t.dataset.sv=t.value;fieldSave({target:t})}},1200)});
 document.addEventListener('input',e=>{if(e.target.id!=='libq')return;libQ=e.target.value;const l=$('#liblist');if(l){l.innerHTML=libList();l.scrollTop=0}});
 document.addEventListener('input',e=>{const t=e.target,D=t.dataset;if(!scD)return;
-  if(D.scd!=null)scD[D.scd]=t.value;else if(D.scside!=null)scD.sides[D.scside].name=t.value;else if(D.scmem!=null)scD.sides[D.scmem].members=t.value});
+  if(D.scd!=null){scD[D.scd]=t.value;if(D.scd==='course'&&scD.meta&&scD.meta.id)scD.meta=null}
+  else if(t.id==='csq')cq=t.value;else if(D.scside!=null)scD.sides[D.scside].name=t.value;else if(D.scmem!=null)scD.sides[D.scmem].members=t.value});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='csq'){e.preventDefault();const b=$('#csgo');if(b)b.click();return}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&bigPhoto){bigPhoto=null;render()}});
 document.addEventListener('click',e=>{const p=e.target.closest('#pill');if(!p)return;e.preventDefault();cur=new Date(p.dataset.day+'T12:00');if(location.hash!=='#workout')location.hash='workout';else render()});
 setInterval(()=>{document.querySelectorAll('[data-tick]').forEach(el=>{const d=S.days[el.dataset.tick];if(d&&d.timer)el.textContent=fmtT(tEl(d.timer))});
