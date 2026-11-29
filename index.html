@@ -601,7 +601,7 @@ function applyCourse(c,ti){
 }
 const teeLine=t=>t?[t.name+(t.gender?' ('+t.gender.toLowerCase()+')':''),t.yardage?t.yardage.toLocaleString()+' yds':'',t.rating&&t.slope?t.rating+' / '+t.slope:''].filter(Boolean).join(' · '):'';
 function courseFinder(d){
-  const hi=hcpState().idx,ch=d.meta&&d.meta.tee?courseHcp(hi,d.meta.tee,d.pars.reduce((a,b)=>a+b,0)):null;
+  const hi=hcpState().idx,ch=d.n!==9&&d.meta&&d.meta.tee?courseHcp(hi,d.meta.tee,d.pars.reduce((a,b)=>a+b,0)):null;
   if(d.meta&&d.meta.id)return`${ch!=null?`<p class="note chp">Your course handicap from these tees: <b>${ch}</b></p>`:''}<div class="cpick"><span><b>${esc(d.course)}</b><span class="note">${esc([d.meta.city,d.meta.state].filter(Boolean).join(', '))}${d.meta.tee?' · '+esc(teeLine(d.meta.tee)):''}</span></span><button class="btn alt sm" id="cchange">Change</button></div>${cerr?`<p class="note">${esc(cerr)}</p>`:''}`;
   let s=`<label for="csq">Find your course</label><div class="csearch"><input id="csq" type="search" enterkeyhint="search" value="${esc(cq)}" placeholder="Course name, e.g. Pecan Valley" autocomplete="off"><button class="btn" id="csgo"${cbusy?' disabled':''}>Search</button></div>
     <button class="linkb" id="csnear">Show courses near me</button>`;
@@ -615,7 +615,7 @@ function courseFinder(d){
     <div><label for="scl">Slope</label><input id="scl" data-scd="slope" type="number" inputmode="numeric" value="${esc(d.slope||'')}" placeholder="e.g. 128"></div></div>
     <p class="note">Optional — from the course's scorecard. Needed for the round to count toward your handicap.</p>`;
 }
-const newDraft=()=>({course:'',pars:Array(18).fill(4),format:'individual',scoring:'stroke',sides:[{name:'Me',members:''},{name:'',members:''},{name:'',members:''},{name:'',members:''}]});
+const newDraft=()=>({n:18,start:0,course:'',pars:Array(18).fill(4),format:'individual',scoring:'stroke',sides:[{name:'Me',members:''},{name:'',members:''},{name:'',members:''},{name:'',members:''}]});
 const activeCard=()=>Object.values(S.cards).filter(c=>!c.done).sort((a,b)=>b.t-a.t)[0]||null;
 const nSides=c=>c.scoring==='match'?2:(c.format==='scramble'?4:4);
 const vsPar=n=>n===0?'E':(n>0?'+'+n:String(n));
@@ -624,12 +624,15 @@ function cardStats(c){
   return c.sides.map((sd,i)=>{const sc=c.scores[i];let tot=0,par=0,thru=0,out=0,inn=0;
     sc.forEach((v,h)=>{if(v){tot+=v;par+=c.pars[h];thru++;if(h<9)out+=v;else inn+=v}});return{name:sd.name,tot,rel:tot-par,thru,out,inn}});
 }
+/* Holes in play: all 18, or the front or back nine. Older cards have no n and play 18. */
+const HOLES=c=>c.n===9?Array.from({length:9},(_,i)=>(c.start===9?9:0)+i):Array.from({length:18},(_,i)=>i);
+const parOf=c=>HOLES(c).reduce((t,i)=>t+c.pars[i],0);
 function matchStatus(c){
-  const A=c.scores[0],B=c.scores[1],n=c.sides.map(s=>s.name);let up=0,thru=0;
-  for(let h=0;h<18;h++){if(!A[h]||!B[h])break;if(A[h]<B[h])up++;else if(B[h]<A[h])up--;thru=h+1;
-    const left=18-thru;if(Math.abs(up)>left)return{over:true,text:`${n[up>0?0:1]} wins ${Math.abs(up)} & ${left}`,up,thru}}
-  const left=18-thru;
-  if(thru===18)return{over:true,text:up?`${n[up>0?0:1]} wins ${Math.abs(up)} up`:'Match halved',up,thru};
+  const A=c.scores[0],B=c.scores[1],n=c.sides.map(s=>s.name),HS=HOLES(c),N=HS.length;let up=0,thru=0;
+  for(const h of HS){if(!A[h]||!B[h])break;if(A[h]<B[h])up++;else if(B[h]<A[h])up--;thru++;
+    const left=N-thru;if(Math.abs(up)>left)return{over:true,text:`${n[up>0?0:1]} wins ${Math.abs(up)} & ${left}`,up,thru}}
+  const left=N-thru;
+  if(thru===N)return{over:true,text:up?`${n[up>0?0:1]} wins ${Math.abs(up)} up`:'Match halved',up,thru};
   if(!thru)return{text:'All square',up,thru};
   return{text:(up?`${n[up>0?0:1]} ${Math.abs(up)} up`:'All square')+(up&&Math.abs(up)===left?' (dormie)':'')+` thru ${thru}`,up,thru};
 }
@@ -638,12 +641,12 @@ function gridHTML(c){
   const seg=(a,b)=>Array.from({length:b-a},(_,i)=>a+i),st=cardStats(c),par=c.pars,ps=(a,b)=>seg(a,b).reduce((t,i)=>t+par[i],0);
   const cell=(c2,h)=>{const v=c.scores[c2][h];if(!v)return'<td></td>';const d=v-par[h];return`<td><span class="sc ${d<=-2?'eg':d===-1?'bd':d===1?'bg':d>=2?'db':''}${c.scoring==='match'&&holeWinner(c,h)===c2?' won':''}">${v}</span></td>`};
   const sub=(i,a,b)=>seg(a,b).reduce((t,h)=>t+(c.scores[i][h]||0),0)||'';
-  const half=(a,b,lab)=>`<table class="grid"><thead><tr><th>Hole</th>${seg(a,b).map(i=>`<th>${i+1}</th>`).join('')}<th>${lab}</th>${b===18?'<th>Tot</th>':''}</tr></thead><tbody>
-    ${c.meta&&c.meta.yds?`<tr class="par"><td>Yds</td>${seg(a,b).map(i=>`<td>${c.meta.yds[i]||''}</td>`).join('')}<td>${seg(a,b).reduce((t,i)=>t+(c.meta.yds[i]||0),0)||''}</td>${b===18?`<td>${c.meta.yds.reduce((t,v)=>t+(v||0),0)||''}</td>`:''}</tr>`:''}
-    <tr class="par"><td>Par</td>${seg(a,b).map(i=>`<td>${par[i]}</td>`).join('')}<td>${ps(a,b)}</td>${b===18?`<td>${ps(0,18)}</td>`:''}</tr>
-    ${c.meta&&c.meta.hcp?`<tr class="par"><td>HCP</td>${seg(a,b).map(i=>`<td>${c.meta.hcp[i]||''}</td>`).join('')}<td></td>${b===18?'<td></td>':''}</tr>`:''}
-    ${c.sides.map((sd,i)=>`<tr><td>${esc(sd.name)}</td>${seg(a,b).map(h=>cell(i,h)).join('')}<td><b>${sub(i,a,b)}</b></td>${b===18?`<td><b>${st[i].tot||''}</b></td>`:''}</tr>`).join('')}</tbody></table>`;
-  return`<div class="scroll">${half(0,9,'Out')}${half(9,18,'In')}</div><p class="note">Circle = birdie or better (double circle eagle), square = bogey, filled square = double or worse.${c.scoring==='match'?' Bold green = hole won.':''}</p>`;
+  const half=(a,b,lab)=>`<table class="grid"><thead><tr><th>Hole</th>${seg(a,b).map(i=>`<th>${i+1}</th>`).join('')}<th>${lab}</th>${(b===18&&c.n!==9)?'<th>Tot</th>':''}</tr></thead><tbody>
+    ${c.meta&&c.meta.yds?`<tr class="par"><td>Yds</td>${seg(a,b).map(i=>`<td>${c.meta.yds[i]||''}</td>`).join('')}<td>${seg(a,b).reduce((t,i)=>t+(c.meta.yds[i]||0),0)||''}</td>${(b===18&&c.n!==9)?`<td>${c.meta.yds.reduce((t,v)=>t+(v||0),0)||''}</td>`:''}</tr>`:''}
+    <tr class="par"><td>Par</td>${seg(a,b).map(i=>`<td>${par[i]}</td>`).join('')}<td>${ps(a,b)}</td>${(b===18&&c.n!==9)?`<td>${ps(0,18)}</td>`:''}</tr>
+    ${c.meta&&c.meta.hcp?`<tr class="par"><td>HCP</td>${seg(a,b).map(i=>`<td>${c.meta.hcp[i]||''}</td>`).join('')}<td></td>${(b===18&&c.n!==9)?'<td></td>':''}</tr>`:''}
+    ${c.sides.map((sd,i)=>`<tr><td>${esc(sd.name)}</td>${seg(a,b).map(h=>cell(i,h)).join('')}<td><b>${sub(i,a,b)}</b></td>${(b===18&&c.n!==9)?`<td><b>${st[i].tot||''}</b></td>`:''}</tr>`).join('')}</tbody></table>`;
+  return`<div class="scroll">${c.n===9?(c.start===9?half(9,18,'In'):half(0,9,'Out')):half(0,9,'Out')+half(9,18,'In')}</div><p class="note">Circle = birdie or better (double circle eagle), square = bogey, filled square = double or worse.${c.scoring==='match'?' Bold green = hole won.':''}</p>`;
 }
 function rCard(){
   const c=activeCard();
@@ -657,9 +660,11 @@ function rCard(){
   return`<div class="card"><div class="libh"><h2 style="margin:0">New round</h2><button class="x" id="sccancel" aria-label="Cancel">×</button></div>
     ${courseFinder(d)}
     ${courses.length?`<div class="chips">${courses.map((x,i)=>`<button class="chip" data-sccourse="${i}">${esc(x.name)} · par ${x.pars.reduce((a,b)=>a+b,0)}</button>`).join('')}</div>`:''}
+    <label>Holes</label><div class="seg"><button class="${d.n!==9?'on':''}" data-scn="18">18 holes</button><button class="${d.n===9?'on':''}" data-scn="9">9 holes</button></div>
+    ${d.n===9?`<div class="seg" style="margin-top:6px"><button class="${d.start!==9?'on':''}" data-scst="0">Front 9</button><button class="${d.start===9?'on':''}" data-scst="9">Back 9</button></div>`:''}
     <label>Par for each hole <span class="note">(tap to change: 3 → 4 → 5)</span></label>
-    ${[0,9].map(a=>`<div class="pars">${Array.from({length:9},(_,i)=>a+i).map(i=>`<button class="pb p${d.pars[i]}" data-par="${i}"><span>${i+1}</span><b>${d.pars[i]}</b></button>`).join('')}</div>`).join('')}
-    <p class="note">Front ${d.pars.slice(0,9).reduce((a,b)=>a+b,0)} · Back ${d.pars.slice(9).reduce((a,b)=>a+b,0)} · <b>Par ${d.pars.reduce((a,b)=>a+b,0)}</b></p>
+    ${(d.n===9?[d.start===9?9:0]:[0,9]).map(a=>`<div class="pars">${Array.from({length:9},(_,i)=>a+i).map(i=>`<button class="pb p${d.pars[i]}" data-par="${i}"><span>${i+1}</span><b>${d.pars[i]}</b></button>`).join('')}</div>`).join('')}
+    <p class="note">${d.n===9?`<b>Par ${d.pars.slice(d.start===9?9:0,d.start===9?18:9).reduce((a,b)=>a+b,0)}</b> for the ${d.start===9?'back':'front'} nine`:`Front ${d.pars.slice(0,9).reduce((a,b)=>a+b,0)} · Back ${d.pars.slice(9).reduce((a,b)=>a+b,0)} · <b>Par ${d.pars.reduce((a,b)=>a+b,0)}</b>`}</p>
     <label>Format</label><div class="seg"><button class="${!team?'on':''}" data-scf="individual">Individual</button><button class="${team?'on':''}" data-scf="scramble">Scramble</button></div>
     <label>Scoring</label><div class="seg"><button class="${d.scoring==='stroke'?'on':''}" data-scs="stroke">Stroke play</button><button class="${d.scoring==='match'?'on':''}" data-scs="match">Match play</button></div>
     <p class="note">${d.scoring==='match'?(team?'Two teams play each hole; the lower team score wins the hole.':'Two players go head to head; the lower score wins each hole.'):(team?'Each team plays its best ball every shot and records one score per hole. Up to 4 teams.':'Everyone plays their own ball; lowest total wins. Up to 4 players.')}</p>
@@ -678,19 +683,19 @@ function pastCards(){
   return done.length?`<label>Past scorecards</label>${done.map(c=>`<button class="li" data-scview="${esc(c.id)}"><span><b>${esc(c.course||'Round')}</b><span class="note">${new Date(c.date+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})} · ${c.format==='scramble'?'Scramble':'Individual'} · ${c.scoring==='match'?'Match':'Stroke'} — ${esc(resultText(c))}</span></span><i>›</i></button>`).join('')}`:'';
 }
 function playCard(c){
-  const h=c.hole||0,par=c.pars[h],me=c.format==='individual',ms=c.scoring==='match'?matchStatus(c):null,st=cardStats(c);
-  const lead=c.scoring==='stroke'?st.filter(s=>s.thru).sort((a,b)=>a.rel-b.rel).map(s=>`<span><b>${esc(s.name)}</b> ${vsPar(s.rel)}${s.thru<18?` <span class="note">thru ${s.thru}</span>`:''}</span>`).join(''):'';
-  let s=`<div class="card sccard"><div class="libh"><div><h2 style="margin:0">${esc(c.course||'Scorecard')}</h2><p class="note" style="margin:2px 0 0">${me?'Individual':'Scramble'} · ${c.scoring==='match'?'Match play':'Stroke play'} · Par ${c.pars.reduce((a,b)=>a+b,0)}${c.meta&&c.meta.tee?' · '+esc(teeLine(c.meta.tee)):''}${me&&c.meta&&c.meta.tee&&courseHcp(hcpState().idx,c.meta.tee,c.pars.reduce((a,b)=>a+b,0))!=null?' · Course handicap '+courseHcp(hcpState().idx,c.meta.tee,c.pars.reduce((a,b)=>a+b,0)):''}</p></div></div>
+  const HS=HOLES(c),h=HS.includes(c.hole)?c.hole:HS[0],hi=HS.indexOf(h),last=HS[HS.length-1],par=c.pars[h],me=c.format==='individual',ms=c.scoring==='match'?matchStatus(c):null,st=cardStats(c);
+  const lead=c.scoring==='stroke'?st.filter(s=>s.thru).sort((a,b)=>a.rel-b.rel).map(s=>`<span><b>${esc(s.name)}</b> ${vsPar(s.rel)}${s.thru<HS.length?` <span class="note">thru ${s.thru}</span>`:''}</span>`).join(''):'';
+  let s=`<div class="card sccard"><div class="libh"><div><h2 style="margin:0">${esc(c.course||'Scorecard')}</h2><p class="note" style="margin:2px 0 0">${me?'Individual':'Scramble'} · ${c.scoring==='match'?'Match play':'Stroke play'} · ${c.n===9?(c.start===9?'Back 9':'Front 9'):'18 holes'} · Par ${parOf(c)}${c.meta&&c.meta.tee?' · '+esc(teeLine(c.meta.tee)):''}${me&&c.n!==9&&c.meta&&c.meta.tee&&courseHcp(hcpState().idx,c.meta.tee,c.pars.reduce((a,b)=>a+b,0))!=null?' · Course handicap '+courseHcp(hcpState().idx,c.meta.tee,c.pars.reduce((a,b)=>a+b,0)):''}</p></div></div>
     <div class="status">${ms?`<b>${esc(ms.text)}</b>`:lead||'<span class="note">Enter scores to see the leaderboard</span>'}</div>
-    <div class="hnav"><button class="mv" data-hole="${h-1}" aria-label="Previous hole"${h?'':' disabled'}>‹</button><div><div class="hn">Hole ${h+1}</div><div class="note">Par ${par}${c.meta&&c.meta.yds&&c.meta.yds[h]?' · '+c.meta.yds[h]+' yds':''}${c.meta&&c.meta.hcp&&c.meta.hcp[h]?' · HCP '+c.meta.hcp[h]:''}</div></div><button class="mv" data-hole="${h+1}" aria-label="Next hole"${h<17?'':' disabled'}>›</button></div>
+    <div class="hnav"><button class="mv" data-hole="${HS[hi-1]??h}" aria-label="Previous hole"${hi?'':' disabled'}>‹</button><div><div class="hn">Hole ${h+1}</div><div class="note">Par ${par}${c.meta&&c.meta.yds&&c.meta.yds[h]?' · '+c.meta.yds[h]+' yds':''}${c.meta&&c.meta.hcp&&c.meta.hcp[h]?' · HCP '+c.meta.hcp[h]:''}</div></div><button class="mv" data-hole="${HS[hi+1]??h}" aria-label="Next hole"${h<last?'':' disabled'}>›</button></div>
     <p class="note" style="text-align:center;margin:4px 0 0">Tap the grey number to record par, or use − and +.</p>
-    <div class="dots">${c.pars.map((p,i)=>`<button class="dot2${i===h?' cur':''}${c.scores.every(x=>x[i])?' done':''}" data-hole="${i}" aria-label="Hole ${i+1}">${i+1}</button>`).join('')}</div>`;
+    <div class="dots">${HS.map(i=>`<button class="dot2${i===h?' cur':''}${c.scores.every(x=>x[i])?' done':''}" data-hole="${i}" aria-label="Hole ${i+1}">${i+1}</button>`).join('')}</div>`;
   s+=c.sides.map((sd,i)=>{const v=c.scores[i][h];return`<div class="pr"><div class="pn"><b>${esc(sd.name)}</b>${sd.members?`<span class="note">${esc(sd.members)}</span>`:''}<span class="note">${v?holeName(v,par):'—'} · total ${st[i].tot||0}${st[i].thru?' ('+vsPar(st[i].rel)+')':''}</span></div>
     <div class="stp"><button class="mv" data-sco="${i}:-1" aria-label="One less">−</button><button class="sv${v?'':' empty'}" data-scpar="${i}" aria-label="${v?'Score '+v:'Tap to enter par'}">${v||par}</button><button class="mv" data-sco="${i}:1" aria-label="One more">+</button></div></div>`}).join('');
   if(me){const m=c.me||{},pt=(m.putts||[])[h],fw=(m.fir||[])[h],gr=(m.gir||[])[h];
     s+=`<div class="mine"><span class="note">${esc(c.sides[0].name)}'s stats</span><div class="mrow"><span>Putts</span><div class="stp"><button class="mv" data-putt="-1" aria-label="One fewer putt">−</button><button class="sv sm${pt==null?' empty':''}" data-puttset aria-label="${pt==null?'Tap for 2 putts':pt+' putts'}">${pt??2}</button><button class="mv" data-putt="1" aria-label="One more putt">+</button></div></div>
       <div class="mrow">${par>3?`<button class="tg${fw?' on':''}" data-tg="fir">Fairway hit</button>`:''}<button class="tg${gr?' on':''}" data-tg="gir">Green in reg.</button></div></div>`}
-  s+=`<div class="btns"><button class="btn hot" data-hole="${Math.min(h+1,17)}"${h<17?'':' disabled'}>Next hole</button><button class="btn alt" id="scgrid">${scGrid?'Hide':'Full'} scorecard</button></div>
+  s+=`<div class="btns"><button class="btn hot" data-hole="${HS[hi+1]??h}"${h<last?'':' disabled'}>Next hole</button><button class="btn alt" id="scgrid">${scGrid?'Hide':'Full'} scorecard</button></div>
     ${scGrid?gridHTML(c):''}
     <div class="btns"><button class="btn alt sm" id="scfin">Finish round</button><button class="btn alt sm" data-scdel="${esc(c.id)}">Delete round</button></div></div>`;
   return s;
@@ -924,16 +929,18 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.id==='cchange'){scD.meta=null;cerr='';render()}
   else if(D.scf){scD.format=D.scf;if(D.scf==='scramble'&&scD.sides[0].name==='Me')scD.sides[0].name='';render()}
   else if(D.scs){scD.scoring=D.scs;render()}
+  else if(D.scn){scD.n=Number(D.scn);render()}
+  else if(D.scst!=null){scD.start=Number(D.scst);render()}
   else if(b.id==='scstart'){const d=scD,n=d.scoring==='match'?2:4,team=d.format==='scramble';
     const sides=d.sides.slice(0,n).map((s,i)=>({name:s.name.trim()||(i===0&&!team?'':''),members:team?s.members.trim():''})).filter((s,i)=>s.name||(d.scoring==='match'));
     if(d.scoring==='match'&&sides.some(s=>!s.name)){note('Give both '+(team?'teams':'players')+' a name for match play.');return}
     if(!sides.length){note('Add at least one '+(team?'team':'player')+'.');return}
-    const c={id:uid(),date:dk(),course:d.course.trim().slice(0,60),pars:d.pars.slice(),format:d.format,scoring:d.scoring,sides:sides.map(s=>({name:s.name.slice(0,30),members:s.members.slice(0,80)})),scores:sides.map(()=>Array(18).fill(null)),me:{putts:[],fir:[],gir:[]},hole:0,done:false,meta:d.meta?cl(d.meta):null};
+    const c={id:uid(),date:dk(),course:d.course.trim().slice(0,60),pars:d.pars.slice(),format:d.format,scoring:d.scoring,sides:sides.map(s=>({name:s.name.slice(0,30),members:s.members.slice(0,80)})),scores:sides.map(()=>Array(18).fill(null)),n:d.n===9?9:18,start:d.n===9&&d.start===9?9:0,me:{putts:[],fir:[],gir:[]},hole:d.n===9&&d.start===9?9:0,done:false,meta:d.meta?cl(d.meta):null};
     if(!(c.meta&&c.meta.tee)&&num(d.rating)&&num(d.slope)){if(num(d.slope)<55||num(d.slope)>155||num(d.rating)<50||num(d.rating)>85){note('Check the rating (about 60–80) and slope (55–155).');return}c.meta=c.meta||{};c.meta.tee={name:'',rating:num(d.rating),slope:num(d.slope)}}
     if(c.course){const cs=cl(S.courses);cs.list=(cs.list||[]).filter(x=>x.name.toLowerCase()!==c.course.toLowerCase());cs.list.unshift({name:c.course,pars:c.pars,meta:c.meta||null});cs.list=cs.list.slice(0,20);put('app/courses',cs)}
     if(!team&&sides[0].name){const s=cl(S.settings);if(!s.name){s.name=sides[0].name;put('app/settings',s)}}
     scD=null;scGrid=false;saveCard(c)}
-  else if(D.hole!=null){const c=cl(activeCard());c.hole=Math.max(0,Math.min(17,Number(D.hole)));saveCard(c)}
+  else if(D.hole!=null){const c=cl(activeCard()),n=Number(D.hole);if(HOLES(c).includes(n)){c.hole=n;saveCard(c)}}
   else if(D.sco){const[i,dl]=D.sco.split(':').map(Number),c=cl(activeCard()),h=c.hole,v=c.scores[i][h];c.scores[i][h]=Math.max(1,Math.min(15,(v||c.pars[h])+dl));saveCard(c)}
   else if(D.scpar!=null){const c=cl(activeCard()),h=c.hole;if(!c.scores[D.scpar][h]){c.scores[D.scpar][h]=c.pars[h];saveCard(c)}}
   else if(D.putt){const c=cl(activeCard()),h=c.hole,p=c.me.putts||(c.me.putts=[]);p[h]=Math.max(0,Math.min(9,(p[h]??2)+Number(D.putt)));saveCard(c)}
