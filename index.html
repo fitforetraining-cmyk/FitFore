@@ -126,6 +126,11 @@ table.grid tr.par td{color:var(--mute)}
 .ph{display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:12px;overflow:hidden;width:100%}
 .ph img{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:12px}
 .ph.sm{width:52px;height:52px;flex:none}.ph.sm img{width:52px;height:52px}
+.before{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}.before .drop{min-height:170px}.before .ph img{aspect-ratio:3/4;max-height:none;object-fit:cover}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}.slots>div{display:flex;flex-direction:column;gap:4px}
+.slots .drop{min-height:170px}.slots .ph img{aspect-ratio:3/4;max-height:none;object-fit:cover}
+.slotb{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.slotb .btn{flex:1;display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 6px;margin:0}
+.item .ph.sm+.ph.sm{margin-left:-4px}
 .cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp figure{margin:0}.cmp figcaption{font-size:14px;color:var(--mute);margin-top:4px}
 .cmp .ph img{max-height:none;aspect-ratio:3/4}
 .trend{display:flex;align-items:flex-end;gap:6px;height:170px;overflow-x:auto;padding-top:6px}
@@ -220,8 +225,8 @@ const key=d=>d.toLocaleDateString('en-CA');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MEALS=['Breakfast','Lunch','Dinner','Snack'];
-const DEF={courses:{list:[]},settings:{goal:2200,protein:160,water:100,sex:'m',age:45,heightIn:72,weightLb:'',activity:1.375,pace:-500},plan:{days:[]},foods:{list:[]}};
-const S={courses:cl(DEF.courses),settings:cl(DEF.settings),plan:cl(DEF.plan),foods:cl(DEF.foods),days:{},golf:{},weeks:{},cards:{}};
+const DEF={start:{},courses:{list:[]},settings:{goal:2200,protein:160,water:100,sex:'m',age:45,heightIn:72,weightLb:'',activity:1.375,pace:-500},plan:{days:[]},foods:{list:[]}};
+const S={start:{},courses:cl(DEF.courses),settings:cl(DEF.settings),plan:cl(DEF.plan),foods:cl(DEF.foods),days:{},golf:{},weeks:{},cards:{}};
 let cur=new Date(),db=null,sample=null,tab='food',editing=false,est=null,busyAI=false,dirty=false;
 let sb=null,user=null,recovering=/type=recovery/.test(location.hash);
 
@@ -229,7 +234,7 @@ function note(t){const m=$('#msg');m.textContent=t||'';m.style.display=t?'block'
 
 /* ---------- storage ---------- */
 const LS='fuel-train-v1';
-function lsLoad(){try{const o=JSON.parse(localStorage.getItem(LS)||'null');if(o)for(const k of ['settings','plan','foods','days','golf','weeks','cards','courses'])if(o[k])S[k]=o[k]}catch(e){}}
+function lsLoad(){try{const o=JSON.parse(localStorage.getItem(LS)||'null');if(o)for(const k of ['settings','plan','foods','days','golf','weeks','cards','courses','start'])if(o[k])S[k]=o[k]}catch(e){}}
 function lsSave(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){note('This device is out of storage space — remove an old progress photo to keep saving.')}}
 const q={},busy={},DELETE={del:1};
 function put(path,data){
@@ -297,7 +302,7 @@ function planDay(d){
 /* ---------- render ---------- */
 function render(){
   const a=document.activeElement;
-  if(a&&a.closest&&a.closest('main')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox'){dirty=true;return}
+  if(a&&a.closest&&a.closest('main')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox'&&a.type!=='file'){dirty=true;return}
   dirty=false;
   const t=key(new Date()),k=dk(),diff=Math.round((new Date(k)-new Date(t))/864e5);
   $('#dlabel').textContent=diff===0?'Today':diff===-1?'Yesterday':cur.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
@@ -442,38 +447,63 @@ function rWeek(){
 }
 const wkOf=d=>{const x=new Date(d);x.setHours(12);x.setDate(x.getDate()-(x.getDay()+6)%7);return key(x)};
 const wkLabel=k=>new Date(k+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});
-let bigPhoto=null,photoBusy=false;
+let bigPhoto=null,photoBusy='',cmpView='front';
+/* Photos: weekly front/side live on weeks/<monday> (older check-ins have one `photo`, shown as front);
+   starting photos live on app/start. bigPhoto is "start:front", "<week>:side", etc. */
+const wPhoto=(w,v)=>w?(v==='front'?(w.front||w.photo||null):(w.side||null)):null;
+function photoAt(key){const[k,v]=String(key).split(':');return k==='start'?(S.start||{})[v]||null:wPhoto(S.weeks[k],v)}
+function slot(src,key,slotId,label){
+  return src?`<div class="slot"><button class="ph" data-big="${esc(key)}" aria-label="View ${esc(label)} photo larger"><img src="${esc(src)}" alt="${esc(label)} photo"></button>
+      <div class="slotb"><label class="btn alt sm fbtn">Replace<input type="file" accept="image/*" data-photo="${slotId}" hidden></label><button class="btn alt sm" data-phdel="${slotId}" aria-label="Remove ${esc(label)} photo">Remove</button></div></div>`
+    :`<label class="drop fbtn">${photoBusy===slotId?'Saving photo…':'Add '+label.toLowerCase()+' photo'}<span class="note">Take one or pick from your library</span><input type="file" accept="image/*" data-photo="${slotId}" hidden></label>`;
+}
 function rCheck(){
-  const wk=wkOf(cur),w=S.weeks[wk]||{},all=Object.keys(S.weeks).sort().map(k=>({k,...S.weeks[k]}));
+  const wk=wkOf(cur),w=S.weeks[wk]||{},all=Object.keys(S.weeks).sort().map(k=>({k,...S.weeks[k]})),st=S.start||{};
   const prev=all.filter(x=>x.k<wk&&num(x.weight)).pop(),diff=num(w.weight)&&prev?num(w.weight)-num(prev.weight):null;
-  const ws=all.filter(x=>num(x.weight)),photos=all.filter(x=>x.photo);
+  const ws=all.filter(x=>num(x.weight));
   let s=`<div class="card"><h2>Weekly check-in</h2><p class="note">Week of ${wkLabel(wk)}</p>
-    <div class="ck"><div><label for="wkw">Weigh-in (lb)</label><input id="wkw" data-wk="weight" type="number" inputmode="decimal" step="0.1" value="${esc(w.weight??'')}" placeholder="e.g. 212.4">
+    <label for="wkw">Weigh-in (lb)</label><input id="wkw" data-wk="weight" type="number" inputmode="decimal" step="0.1" value="${esc(w.weight??'')}" placeholder="e.g. 212.4">
       ${diff!=null?`<p class="note"><b style="color:${diff<=0?'var(--ok)':'var(--warn)'}">${diff>0?'+':''}${diff.toFixed(1)} lb</b> since ${wkLabel(prev.k)}</p>`:''}
-      ${num(w.weight)&&num(S.settings.goalWeight)?`<p class="note">${Math.abs(num(w.weight)-num(S.settings.goalWeight))<0.05?'At your goal weight':Math.abs(num(w.weight)-num(S.settings.goalWeight)).toFixed(1)+' lb to your goal of '+num(S.settings.goalWeight)+' lb'}</p>`:''}</div>
-    <div><label>Progress photo</label>${w.photo?`<button class="ph" data-big="${esc(wk)}" aria-label="View photo larger"><img src="${esc(w.photo)}" alt="Progress photo, week of ${esc(wkLabel(wk))}"></button>
-      <div class="btns"><label class="btn alt sm fbtn">Replace<input type="file" accept="image/*" data-photo hidden></label><button class="btn alt sm" id="phdel">Remove</button></div>`
-      :`<label class="drop fbtn">${photoBusy?'Saving photo…':'Add photo'}<span class="note">Take one or pick from your library</span><input type="file" accept="image/*" data-photo hidden></label>`}</div></div>
+      ${num(w.weight)&&num(S.settings.goalWeight)?`<p class="note">${Math.abs(num(w.weight)-num(S.settings.goalWeight))<0.05?'At your goal weight':Math.abs(num(w.weight)-num(S.settings.goalWeight)).toFixed(1)+' lb to your goal of '+num(S.settings.goalWeight)+' lb'}</p>`:''}
+    <label>Progress photos</label>
+    <div class="slots"><div><span class="note">Front</span>${slot(wPhoto(w,'front'),wk+':front','front','Front')}</div><div><span class="note">Side</span>${slot(wPhoto(w,'side'),wk+':side','side','Side')}</div></div>
     <label for="wkn">Wins this week</label><textarea id="wkn" data-wk="wins" placeholder="Hit my protein goal 6 days, broke 90, slept better…">${esc(w.wins||'')}</textarea>
     <p class="note">Saves as you type.</p></div>`;
+  s+=`<div class="card"><h2>Before photo</h2><p class="note">Your starting point. Add it once, then compare every week.</p>
+    <div class="before"><div>${slot(st.front,'start:front','sfront','Before')}</div>
+    <div><label for="sdt">Date taken</label><input id="sdt" type="date" data-sdate value="${esc(st.date||'')}" max="${key(new Date())}">
+      ${num(st.weight)?`<p class="note">Weight then: ${num(st.weight)} lb</p>`:''}</div></div></div>`;
   if(ws.length>1){const W=ws.slice(-12),mn=Math.min(...W.map(x=>num(x.weight))),mx=Math.max(...W.map(x=>num(x.weight))),r=mx-mn||1;
     s+=`<div class="card"><h2>Weight trend</h2><div class="trend">${W.map(x=>`<div class="tc"><b>${num(x.weight)}</b><i style="height:${18+(num(x.weight)-mn)/r*82}%"></i><span>${wkLabel(x.k)}</span></div>`).join('')}</div>
       <p class="note">${(num(W[W.length-1].weight)-num(W[0].weight)>0?'+':'')}${(num(W[W.length-1].weight)-num(W[0].weight)).toFixed(1)} lb over the last ${W.length} check-ins.</p></div>`}
-  if(photos.length>1){const a=photos[0],b=photos[photos.length-1];
-    s+=`<div class="card"><h2>Then and now</h2><div class="cmp">${[a,b].map(x=>`<figure><button class="ph" data-big="${esc(x.k)}"><img src="${esc(x.photo)}" alt="Progress photo, week of ${esc(wkLabel(x.k))}"></button><figcaption>${wkLabel(x.k)}${num(x.weight)?' · '+num(x.weight)+' lb':''}</figcaption></figure>`).join('')}</div></div>`}
+  // Then and now: starting photo (or earliest week) vs latest week, for the chosen view.
+  const v=cmpView,withV=all.filter(x=>wPhoto(x,v)),late=withV[withV.length-1];
+  const early=v==='front'&&st.front?{key:'start:front',src:st.front,cap:'Before'+(st.date?' · '+new Date(st.date+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}):'')+(num(st.weight)?' · '+num(st.weight)+' lb':'')}:withV.length>1?{key:withV[0].k+':'+v,src:wPhoto(withV[0],v),cap:wkLabel(withV[0].k)+(num(withV[0].weight)?' · '+num(withV[0].weight)+' lb':'')}:null;
+  if(early&&late&&early.key!==late.k+':'+v)s+=`<div class="card"><div class="libh"><h2 style="margin:0">Then and now</h2></div>
+    <div class="seg" style="margin:8px 0 10px"><button class="${v==='front'?'on':''}" data-cmpv="front">Front</button><button class="${v==='side'?'on':''}" data-cmpv="side">Side</button></div>
+    <div class="cmp">${[early,{key:late.k+':'+v,src:wPhoto(late,v),cap:wkLabel(late.k)+(num(late.weight)?' · '+num(late.weight)+' lb':'')}].map(x=>`<figure><button class="ph" data-big="${esc(x.key)}"><img src="${esc(x.src)}" alt="${esc(x.cap)}"></button><figcaption>${esc(x.cap)}</figcaption></figure>`).join('')}</div></div>`;
+  else if(st.front||st.side||all.some(x=>wPhoto(x,'front')||wPhoto(x,'side')))s+=`<div class="card"><div class="libh"><h2 style="margin:0">Then and now</h2></div><div class="seg" style="margin:8px 0 10px"><button class="${v==='front'?'on':''}" data-cmpv="front">Front</button><button class="${v==='side'?'on':''}" data-cmpv="side">Side</button></div><p class="note">${v==='front'?'Add a before photo and a weekly front photo':'Add side photos in two weekly check-ins'} to compare them here.</p></div>`;
   const past=all.filter(x=>x.k!==wk).reverse();
-  if(past.length)s+=`<div class="card"><h2>Past check-ins</h2>${past.slice(0,26).map(x=>`<div class="item">${x.photo?`<button class="ph sm" data-big="${esc(x.k)}"><img src="${esc(x.photo)}" alt=""></button>`:''}<span class="n"><b>${wkLabel(x.k)}</b>${x.wins?`<br><span class="note">${esc(x.wins)}</span>`:''}</span><span class="k">${num(x.weight)?num(x.weight)+' lb':''}</span></div>`).join('')}</div>`;
-  if(bigPhoto&&S.weeks[bigPhoto]&&S.weeks[bigPhoto].photo)s+=`<div class="lb" id="lb" role="dialog" aria-label="Progress photo"><img src="${esc(S.weeks[bigPhoto].photo)}" alt="Progress photo, week of ${esc(wkLabel(bigPhoto))}"><button class="btn alt" id="lbx">Close</button></div>`;
+  if(past.length)s+=`<div class="card"><h2>Past check-ins</h2>${past.slice(0,26).map(x=>`<div class="item">${['front','side'].filter(vv=>wPhoto(x,vv)).map(vv=>`<button class="ph sm" data-big="${esc(x.k+':'+vv)}" aria-label="${vv} photo, week of ${esc(wkLabel(x.k))}"><img src="${esc(wPhoto(x,vv))}" alt=""></button>`).join('')}<span class="n"><b>${wkLabel(x.k)}</b>${x.wins?`<br><span class="note">${esc(x.wins)}</span>`:''}</span><span class="k">${num(x.weight)?num(x.weight)+' lb':''}</span></div>`).join('')}</div>`;
+  const bp=bigPhoto&&photoAt(bigPhoto);
+  if(bp)s+=`<div class="lb" id="lb" role="dialog" aria-label="Progress photo"><img src="${esc(bp)}" alt="Progress photo"><button class="btn alt" id="lbx">Close</button></div>`;
   return s;
+}
+function savePhoto(slotId,d){
+  if(slotId==='sfront'||slotId==='sside'){const st=cl(S.start||{}),k=slotId==='sfront'?'front':'side';if(d)st[k]=d;else delete st[k];
+    if(d&&!st.date){st.date=dk();const cw=curWeight();if(cw)st.weight=cw}
+    if(!st.front&&!st.side){delete st.date;delete st.weight}put('app/start',st);return}
+  const wk=wkOf(cur),w=cl(S.weeks[wk]||{});if(slotId==='front'){delete w.photo}
+  if(d)w[slotId]=d;else delete w[slotId];w.t=Date.now();put('weeks/'+wk,w);
 }
 function saveWeek(f,v){const wk=wkOf(cur),w=cl(S.weeks[wk]||{});w[f]=v;w.t=Date.now();put('weeks/'+wk,w);
   if(f==='weight'&&num(v)&&wk===Object.keys(S.weeks).sort().pop()){const s=cl(S.settings);s.weightLb=num(v);put('app/settings',s)}}
-async function shrink(file){
+async function shrink(file,max=140000){
   const url=URL.createObjectURL(file);try{
     const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
-    for(const [m,q] of [[900,.72],[720,.65],[560,.6]]){const sc=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');
+    for(const [m,q] of [[900,.72],[800,.66],[680,.6],[560,.55]]){const sc=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');
       c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-      const d=c.toDataURL('image/jpeg',q);if(d.length<190000)return d}
+      const d=c.toDataURL('image/jpeg',q);if(d.length<max)return d}
     return null}finally{URL.revokeObjectURL(url)}}
 
 function firstWeight(){const w=Object.keys(S.weeks).sort().map(k=>num(S.weeks[k].weight)).filter(Boolean);return w.length?w[0]:num(S.settings.weightLb)}
@@ -958,7 +988,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.id==='tmanb'){const m=num($('#tman').value);if(m>0&&m<=600)setTimer(t=>{t.segs.push([0,m*60000])});else note('Enter minutes between 1 and 600.')}
   else if(D.big){bigPhoto=D.big;render()}
   else if(b.id==='lbx'){bigPhoto=null;render()}
-  else if(b.id==='phdel'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to remove';b.classList.add('hot');return}saveWeek('photo',null)}
+  else if(D.phdel){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again';b.classList.add('hot');return}savePhoto(D.phdel,null)}
+  else if(D.cmpv){cmpView=D.cmpv;render()}
   else if(D.wadd){const o=num(D.wadd);editDay(d=>{d.water=num(d.water)+o;d.wlog=(d.wlog||[]).concat(o).slice(-30)})}
   else if(b.id==='waddc'){const o=Math.round(num($('#wcus').value));if(o>0&&o<=200)editDay(d=>{d.water=num(d.water)+o;d.wlog=(d.wlog||[]).concat(o).slice(-30)});else note('Enter an amount between 1 and 200 oz.')}
   else if(b.id==='wundo'){editDay(d=>{const l=d.wlog||[],o=l.length?l.pop():Math.min(8,num(d.water));d.wlog=l;d.water=Math.max(0,num(d.water)-o)})}
@@ -1003,9 +1034,10 @@ document.addEventListener('input',e=>{const t=e.target;if(t.tagName!=='INPUT'||!
   clearTimeout(typeT);typeT=setTimeout(()=>{if(t.isConnected&&t.value!==t.dataset.sv){t.dataset.sv=t.value;fieldSave({target:t})}},1200)});
 document.addEventListener('change',async e=>{const t=e.target;
   if(t.dataset&&t.dataset.import!=null){const f=t.files&&t.files[0];t.value='';if(f)importFile(f);return}
-  if(t.dataset&&t.dataset.photo!=null){const f=t.files&&t.files[0];if(!f)return;photoBusy=true;render();
-    try{const d=await shrink(f);if(d)saveWeek('photo',d);else note('That photo is too large — try a different one.')}catch(x){note('Couldn\'t read that photo — try a JPEG or PNG.')}
-    photoBusy=false;render();return}
+  if(t.dataset&&t.dataset.photo!=null){const f=t.files&&t.files[0],sl=t.dataset.photo||'front';t.value='';if(!f)return;photoBusy=sl;render();
+    try{const d=await shrink(f);if(d)savePhoto(sl,d);else note('That photo is too large — try a different one.')}catch(x){note('Couldn\'t read that photo — try a JPEG or PNG.')}
+    photoBusy='';render();return}
+  if(t.dataset&&t.dataset.sdate!=null){const st=cl(S.start||{});if(t.value){st.date=t.value;const ws=Object.keys(S.weeks).sort().filter(k=>k<=t.value&&num(S.weeks[k].weight));if(ws.length&&!st.weightSet)st.weight=num(S.weeks[ws[ws.length-1]].weight)}else delete st.date;put('app/start',st);return}
   if(t.dataset&&t.value===t.dataset.sv)return;fieldSave(e)});
 document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||!t.dataset.wk)return;clearTimeout(typeT);
   typeT=setTimeout(()=>{if(t.isConnected&&t.value!==t.dataset.sv){t.dataset.sv=t.value;fieldSave({target:t})}},1200)});
@@ -1061,7 +1093,7 @@ async function api(path,body){
 function makeDb(){return{doc:p=>({
   set:async d=>{const{error}=await sb.from('docs').upsert({user_id:user.id,path:p,data:d,updated_at:new Date().toISOString()});if(error)throw error},
   delete:async()=>{const{error}=await sb.from('docs').delete().eq('user_id',user.id).eq('path',p);if(error)throw error}})}}
-function resetState(){S.settings=cl(DEF.settings);S.plan=cl(DEF.plan);S.foods=cl(DEF.foods);S.courses=cl(DEF.courses);S.days={};S.golf={};S.weeks={};S.cards={}}
+function resetState(){S.settings=cl(DEF.settings);S.plan=cl(DEF.plan);S.foods=cl(DEF.foods);S.courses=cl(DEF.courses);S.start={};S.days={};S.golf={};S.weeks={};S.cards={}}
 async function loadAll(){
   const rows=[];
   for(let from=0;;from+=1000){const{data,error}=await sb.from('docs').select('path,data').order('path').range(from,from+999);if(error)throw error;rows.push(...data);if(data.length<1000)break}
@@ -1069,7 +1101,7 @@ async function loadAll(){
   for(const{path,data}of rows){const i=path.indexOf('/'),a=path.slice(0,i),b=path.slice(i+1);
     if(a==='app'&&DEF[b])S[b]={...cl(DEF[b]),...data};else if(a==='days'||a==='golf'||a==='weeks'||a==='cards')S[a][b]=data}
 }
-const PATH_OK=/^(app\/(settings|plan|foods|courses)|days\/\d{4}-\d{2}-\d{2}|golf\/[\w-]{1,40}|cards\/[\w-]{1,40}|weeks\/\d{4}-\d{2}-\d{2})$/;
+const PATH_OK=/^(app\/(settings|plan|foods|courses|start)|days\/\d{4}-\d{2}-\d{2}|golf\/[\w-]{1,40}|cards\/[\w-]{1,40}|weeks\/\d{4}-\d{2}-\d{2})$/;
 async function importFile(f){
   if(f.size>20e6){note('That file is too big to import.');return}
   let o;try{o=JSON.parse(await f.text())}catch(e){note('That file isn\'t a FitFore data file.');return}
