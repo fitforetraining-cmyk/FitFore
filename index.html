@@ -447,7 +447,7 @@ function rWeek(){
 }
 const wkOf=d=>{const x=new Date(d);x.setHours(12);x.setDate(x.getDate()-(x.getDay()+6)%7);return key(x)};
 const wkLabel=k=>new Date(k+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});
-let bigPhoto=null,photoBusy='',cmpView='front';
+let bigPhoto=null,photoBusy='';
 /* Photos: weekly front/side live on weeks/<monday> (older check-ins have one `photo`, shown as front);
    starting photos live on app/start. bigPhoto is "start:front", "<week>:side", etc. */
 const wPhoto=(w,v)=>w?(v==='front'?(w.front||w.photo||null):(w.side||null)):null;
@@ -469,20 +469,13 @@ function rCheck(){
     <div class="slots"><div><span class="note">Front</span>${slot(wPhoto(w,'front'),wk+':front','front','Front')}</div><div><span class="note">Side</span>${slot(wPhoto(w,'side'),wk+':side','side','Side')}</div></div>
     <label for="wkn">Wins this week</label><textarea id="wkn" data-wk="wins" placeholder="Hit my protein goal 6 days, broke 90, slept better…">${esc(w.wins||'')}</textarea>
     <p class="note">Saves as you type.</p></div>`;
-  s+=`<div class="card"><h2>Before photo</h2><p class="note">Your starting point. Add it once, then compare every week.</p>
+  s+=`<div class="card"><h2>Before photo</h2><p class="note">Your starting point: the photo, the date it was taken and your weight then.</p>
     <div class="before"><div>${slot(st.front,'start:front','sfront','Before')}</div>
     <div><label for="sdt">Date taken</label><input id="sdt" type="date" data-sdate value="${esc(st.date||'')}" max="${key(new Date())}">
-      ${num(st.weight)?`<p class="note">Weight then: ${num(st.weight)} lb</p>`:''}</div></div></div>`;
+      <label for="swt2">Weight then (lb)</label><input id="swt2" type="number" inputmode="decimal" step="0.1" data-sweight value="${esc(st.weight??'')}" placeholder="e.g. 220.4"></div></div></div>`;
   if(ws.length>1){const W=ws.slice(-12),mn=Math.min(...W.map(x=>num(x.weight))),mx=Math.max(...W.map(x=>num(x.weight))),r=mx-mn||1;
     s+=`<div class="card"><h2>Weight trend</h2><div class="trend">${W.map(x=>`<div class="tc"><b>${num(x.weight)}</b><i style="height:${18+(num(x.weight)-mn)/r*82}%"></i><span>${wkLabel(x.k)}</span></div>`).join('')}</div>
       <p class="note">${(num(W[W.length-1].weight)-num(W[0].weight)>0?'+':'')}${(num(W[W.length-1].weight)-num(W[0].weight)).toFixed(1)} lb over the last ${W.length} check-ins.</p></div>`}
-  // Then and now: starting photo (or earliest week) vs latest week, for the chosen view.
-  const v=cmpView,withV=all.filter(x=>wPhoto(x,v)),late=withV[withV.length-1];
-  const early=v==='front'&&st.front?{key:'start:front',src:st.front,cap:'Before'+(st.date?' · '+new Date(st.date+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}):'')+(num(st.weight)?' · '+num(st.weight)+' lb':'')}:withV.length>1?{key:withV[0].k+':'+v,src:wPhoto(withV[0],v),cap:wkLabel(withV[0].k)+(num(withV[0].weight)?' · '+num(withV[0].weight)+' lb':'')}:null;
-  if(early&&late&&early.key!==late.k+':'+v)s+=`<div class="card"><div class="libh"><h2 style="margin:0">Then and now</h2></div>
-    <div class="seg" style="margin:8px 0 10px"><button class="${v==='front'?'on':''}" data-cmpv="front">Front</button><button class="${v==='side'?'on':''}" data-cmpv="side">Side</button></div>
-    <div class="cmp">${[early,{key:late.k+':'+v,src:wPhoto(late,v),cap:wkLabel(late.k)+(num(late.weight)?' · '+num(late.weight)+' lb':'')}].map(x=>`<figure><button class="ph" data-big="${esc(x.key)}"><img src="${esc(x.src)}" alt="${esc(x.cap)}"></button><figcaption>${esc(x.cap)}</figcaption></figure>`).join('')}</div></div>`;
-  else if(st.front||st.side||all.some(x=>wPhoto(x,'front')||wPhoto(x,'side')))s+=`<div class="card"><div class="libh"><h2 style="margin:0">Then and now</h2></div><div class="seg" style="margin:8px 0 10px"><button class="${v==='front'?'on':''}" data-cmpv="front">Front</button><button class="${v==='side'?'on':''}" data-cmpv="side">Side</button></div><p class="note">${v==='front'?'Add a before photo and a weekly front photo':'Add side photos in two weekly check-ins'} to compare them here.</p></div>`;
   const past=all.filter(x=>x.k!==wk).reverse();
   if(past.length)s+=`<div class="card"><h2>Past check-ins</h2>${past.slice(0,26).map(x=>`<div class="item">${['front','side'].filter(vv=>wPhoto(x,vv)).map(vv=>`<button class="ph sm" data-big="${esc(x.k+':'+vv)}" aria-label="${vv} photo, week of ${esc(wkLabel(x.k))}"><img src="${esc(wPhoto(x,vv))}" alt=""></button>`).join('')}<span class="n"><b>${wkLabel(x.k)}</b>${x.wins?`<br><span class="note">${esc(x.wins)}</span>`:''}</span><span class="k">${num(x.weight)?num(x.weight)+' lb':''}</span></div>`).join('')}</div>`;
   const bp=bigPhoto&&photoAt(bigPhoto);
@@ -491,7 +484,7 @@ function rCheck(){
 }
 function savePhoto(slotId,d){
   if(slotId==='sfront'||slotId==='sside'){const st=cl(S.start||{}),k=slotId==='sfront'?'front':'side';if(d)st[k]=d;else delete st[k];
-    if(d&&!st.date){st.date=dk();const cw=curWeight();if(cw)st.weight=cw}
+    if(d&&!st.date){st.date=dk();const cw=curWeight();if(cw&&!st.weightSet)st.weight=cw}
     if(!st.front&&!st.side){delete st.date;delete st.weight}put('app/start',st);return}
   const wk=wkOf(cur),w=cl(S.weeks[wk]||{});if(slotId==='front'){delete w.photo}
   if(d)w[slotId]=d;else delete w[slotId];w.t=Date.now();put('weeks/'+wk,w);
@@ -989,7 +982,6 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(D.big){bigPhoto=D.big;render()}
   else if(b.id==='lbx'){bigPhoto=null;render()}
   else if(D.phdel){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again';b.classList.add('hot');return}savePhoto(D.phdel,null)}
-  else if(D.cmpv){cmpView=D.cmpv;render()}
   else if(D.wadd){const o=num(D.wadd);editDay(d=>{d.water=num(d.water)+o;d.wlog=(d.wlog||[]).concat(o).slice(-30)})}
   else if(b.id==='waddc'){const o=Math.round(num($('#wcus').value));if(o>0&&o<=200)editDay(d=>{d.water=num(d.water)+o;d.wlog=(d.wlog||[]).concat(o).slice(-30)});else note('Enter an amount between 1 and 200 oz.')}
   else if(b.id==='wundo'){editDay(d=>{const l=d.wlog||[],o=l.length?l.pop():Math.min(8,num(d.water));d.wlog=l;d.water=Math.max(0,num(d.water)-o)})}
@@ -1037,6 +1029,7 @@ document.addEventListener('change',async e=>{const t=e.target;
   if(t.dataset&&t.dataset.photo!=null){const f=t.files&&t.files[0],sl=t.dataset.photo||'front';t.value='';if(!f)return;photoBusy=sl;render();
     try{const d=await shrink(f);if(d)savePhoto(sl,d);else note('That photo is too large — try a different one.')}catch(x){note('Couldn\'t read that photo — try a JPEG or PNG.')}
     photoBusy='';render();return}
+  if(t.dataset&&t.dataset.sweight!=null){const st=cl(S.start||{}),w=num(t.value);if(t.value===''){delete st.weight;delete st.weightSet}else if(w>=50&&w<=800){st.weight=Math.round(w*10)/10;st.weightSet=true}else{note('Enter a weight between 50 and 800 lb.');return}put('app/start',st);return}
   if(t.dataset&&t.dataset.sdate!=null){const st=cl(S.start||{});if(t.value){st.date=t.value;const ws=Object.keys(S.weeks).sort().filter(k=>k<=t.value&&num(S.weeks[k].weight));if(ws.length&&!st.weightSet)st.weight=num(S.weeks[ws[ws.length-1]].weight)}else delete st.date;put('app/start',st);return}
   if(t.dataset&&t.value===t.dataset.sv)return;fieldSave(e)});
 document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||!t.dataset.wk)return;clearTimeout(typeT);
