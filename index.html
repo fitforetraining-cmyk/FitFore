@@ -126,6 +126,7 @@ table.grid tr.par td{color:var(--mute)}
 .ph{display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:12px;overflow:hidden;width:100%}
 .ph img{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:12px}
 .ph.sm{width:52px;height:52px;flex:none}.ph.sm img{width:52px;height:52px}
+.before{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}.before .drop{min-height:170px}.before .ph img{aspect-ratio:3/4;max-height:none;object-fit:cover}
 .slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}.slots>div{display:flex;flex-direction:column;gap:4px}
 .slots .drop{min-height:170px}.slots .ph img{aspect-ratio:3/4;max-height:none;object-fit:cover}
 .slotb{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.slotb .btn{flex:1;display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 6px;margin:0}
@@ -301,7 +302,7 @@ function planDay(d){
 /* ---------- render ---------- */
 function render(){
   const a=document.activeElement;
-  if(a&&a.closest&&a.closest('main')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox'){dirty=true;return}
+  if(a&&a.closest&&a.closest('main')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox'&&a.type!=='file'){dirty=true;return}
   dirty=false;
   const t=key(new Date()),k=dk(),diff=Math.round((new Date(k)-new Date(t))/864e5);
   $('#dlabel').textContent=diff===0?'Today':diff===-1?'Yesterday':cur.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
@@ -468,18 +469,20 @@ function rCheck(){
     <div class="slots"><div><span class="note">Front</span>${slot(wPhoto(w,'front'),wk+':front','front','Front')}</div><div><span class="note">Side</span>${slot(wPhoto(w,'side'),wk+':side','side','Side')}</div></div>
     <label for="wkn">Wins this week</label><textarea id="wkn" data-wk="wins" placeholder="Hit my protein goal 6 days, broke 90, slept better…">${esc(w.wins||'')}</textarea>
     <p class="note">Saves as you type.</p></div>`;
-  s+=`<div class="card"><h2>Starting photos</h2><p class="note">${st.date?'Taken '+new Date(st.date+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})+(num(st.weight)?' · '+num(st.weight)+' lb':''):'Your "before" shots. Take them once, then compare every week.'}</p>
-    <div class="slots"><div><span class="note">Front</span>${slot(st.front,'start:front','sfront','Starting front')}</div><div><span class="note">Side</span>${slot(st.side,'start:side','sside','Starting side')}</div></div></div>`;
+  s+=`<div class="card"><h2>Before photo</h2><p class="note">Your starting point. Add it once, then compare every week.</p>
+    <div class="before"><div>${slot(st.front,'start:front','sfront','Before')}</div>
+    <div><label for="sdt">Date taken</label><input id="sdt" type="date" data-sdate value="${esc(st.date||'')}" max="${key(new Date())}">
+      ${num(st.weight)?`<p class="note">Weight then: ${num(st.weight)} lb</p>`:''}</div></div></div>`;
   if(ws.length>1){const W=ws.slice(-12),mn=Math.min(...W.map(x=>num(x.weight))),mx=Math.max(...W.map(x=>num(x.weight))),r=mx-mn||1;
     s+=`<div class="card"><h2>Weight trend</h2><div class="trend">${W.map(x=>`<div class="tc"><b>${num(x.weight)}</b><i style="height:${18+(num(x.weight)-mn)/r*82}%"></i><span>${wkLabel(x.k)}</span></div>`).join('')}</div>
       <p class="note">${(num(W[W.length-1].weight)-num(W[0].weight)>0?'+':'')}${(num(W[W.length-1].weight)-num(W[0].weight)).toFixed(1)} lb over the last ${W.length} check-ins.</p></div>`}
   // Then and now: starting photo (or earliest week) vs latest week, for the chosen view.
   const v=cmpView,withV=all.filter(x=>wPhoto(x,v)),late=withV[withV.length-1];
-  const early=st[v]?{key:'start:'+v,src:st[v],cap:'Start'+(num(st.weight)?' · '+num(st.weight)+' lb':'')}:withV.length>1?{key:withV[0].k+':'+v,src:wPhoto(withV[0],v),cap:wkLabel(withV[0].k)+(num(withV[0].weight)?' · '+num(withV[0].weight)+' lb':'')}:null;
+  const early=v==='front'&&st.front?{key:'start:front',src:st.front,cap:'Before'+(st.date?' · '+new Date(st.date+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}):'')+(num(st.weight)?' · '+num(st.weight)+' lb':'')}:withV.length>1?{key:withV[0].k+':'+v,src:wPhoto(withV[0],v),cap:wkLabel(withV[0].k)+(num(withV[0].weight)?' · '+num(withV[0].weight)+' lb':'')}:null;
   if(early&&late&&early.key!==late.k+':'+v)s+=`<div class="card"><div class="libh"><h2 style="margin:0">Then and now</h2></div>
     <div class="seg" style="margin:8px 0 10px"><button class="${v==='front'?'on':''}" data-cmpv="front">Front</button><button class="${v==='side'?'on':''}" data-cmpv="side">Side</button></div>
     <div class="cmp">${[early,{key:late.k+':'+v,src:wPhoto(late,v),cap:wkLabel(late.k)+(num(late.weight)?' · '+num(late.weight)+' lb':'')}].map(x=>`<figure><button class="ph" data-big="${esc(x.key)}"><img src="${esc(x.src)}" alt="${esc(x.cap)}"></button><figcaption>${esc(x.cap)}</figcaption></figure>`).join('')}</div></div>`;
-  else if(st.front||st.side||all.some(x=>wPhoto(x,'front')||wPhoto(x,'side')))s+=`<div class="card"><div class="libh"><h2 style="margin:0">Then and now</h2></div><div class="seg" style="margin:8px 0 10px"><button class="${v==='front'?'on':''}" data-cmpv="front">Front</button><button class="${v==='side'?'on':''}" data-cmpv="side">Side</button></div><p class="note">Add a ${v} photo to your starting photos and a weekly check-in to compare them here.</p></div>`;
+  else if(st.front||st.side||all.some(x=>wPhoto(x,'front')||wPhoto(x,'side')))s+=`<div class="card"><div class="libh"><h2 style="margin:0">Then and now</h2></div><div class="seg" style="margin:8px 0 10px"><button class="${v==='front'?'on':''}" data-cmpv="front">Front</button><button class="${v==='side'?'on':''}" data-cmpv="side">Side</button></div><p class="note">${v==='front'?'Add a before photo and a weekly front photo':'Add side photos in two weekly check-ins'} to compare them here.</p></div>`;
   const past=all.filter(x=>x.k!==wk).reverse();
   if(past.length)s+=`<div class="card"><h2>Past check-ins</h2>${past.slice(0,26).map(x=>`<div class="item">${['front','side'].filter(vv=>wPhoto(x,vv)).map(vv=>`<button class="ph sm" data-big="${esc(x.k+':'+vv)}" aria-label="${vv} photo, week of ${esc(wkLabel(x.k))}"><img src="${esc(wPhoto(x,vv))}" alt=""></button>`).join('')}<span class="n"><b>${wkLabel(x.k)}</b>${x.wins?`<br><span class="note">${esc(x.wins)}</span>`:''}</span><span class="k">${num(x.weight)?num(x.weight)+' lb':''}</span></div>`).join('')}</div>`;
   const bp=bigPhoto&&photoAt(bigPhoto);
@@ -1034,6 +1037,7 @@ document.addEventListener('change',async e=>{const t=e.target;
   if(t.dataset&&t.dataset.photo!=null){const f=t.files&&t.files[0],sl=t.dataset.photo||'front';t.value='';if(!f)return;photoBusy=sl;render();
     try{const d=await shrink(f);if(d)savePhoto(sl,d);else note('That photo is too large — try a different one.')}catch(x){note('Couldn\'t read that photo — try a JPEG or PNG.')}
     photoBusy='';render();return}
+  if(t.dataset&&t.dataset.sdate!=null){const st=cl(S.start||{});if(t.value){st.date=t.value;const ws=Object.keys(S.weeks).sort().filter(k=>k<=t.value&&num(S.weeks[k].weight));if(ws.length&&!st.weightSet)st.weight=num(S.weeks[ws[ws.length-1]].weight)}else delete st.date;put('app/start',st);return}
   if(t.dataset&&t.value===t.dataset.sv)return;fieldSave(e)});
 document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||!t.dataset.wk)return;clearTimeout(typeT);
   typeT=setTimeout(()=>{if(t.isConnected&&t.value!==t.dataset.sv){t.dataset.sv=t.value;fieldSave({target:t})}},1200)});
