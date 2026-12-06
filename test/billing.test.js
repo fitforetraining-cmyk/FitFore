@@ -62,7 +62,7 @@ test('checkout: new user gets a customer, a 7-day trial and the right price', as
   assert.equal(s.get('customer'), 'cus_1');
   assert.equal(s.get('client_reference_id'), 'u1');
   assert.equal(s.get('subscription_data[trial_period_days]'), '7');
-  assert.equal(s.get('success_url'), 'https://fitfore.app/?checkout=success#setup');
+  assert.equal(s.get('success_url'), 'https://fitfore.app/app?checkout=success#setup');
   assert.equal(w.row.stripe_customer_id, 'cus_1');
 });
 
@@ -89,7 +89,7 @@ test('portal opens for a customer', async () => {
   const w = fakeWorld({ row: { user_id: 'u1', stripe_customer_id: 'cus_1', status: 'active' } });
   const r = await call(portal, post({}));
   assert.equal(r.body.url, 'https://billing.stripe.com/p/1');
-  assert.equal(w.stripeBodies['billing_portal/sessions'].get('return_url'), 'https://fitfore.app/#setup');
+  assert.equal(w.stripeBodies['billing_portal/sessions'].get('return_url'), 'https://fitfore.app/app#setup');
 });
 
 function signed(payload, secret = 'whsec_test', t = Math.floor(Date.now() / 1000)) {

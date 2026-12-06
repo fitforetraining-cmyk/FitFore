@@ -2,7 +2,7 @@
   "name": "FitFore",
   "short_name": "FitFore",
   "description": "Fitness built for golfers",
-  "start_url": "/",
+  "start_url": "/app",
   "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#000000",

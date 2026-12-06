@@ -13,7 +13,7 @@ export default async function handler(req, res) {
   try {
     const row = await getRow(user.id);
     if (!row || !row.stripe_customer_id) return fail(res, 404, 'none', 'No subscription found.');
-    const s = await stripe('POST', 'billing_portal/sessions', { customer: row.stripe_customer_id, return_url: origin(req) + '/#setup' });
+    const s = await stripe('POST', 'billing_portal/sessions', { customer: row.stripe_customer_id, return_url: origin(req) + '/app#setup' });
     return res.status(200).json({ url: s.url });
   } catch (e) {
     console.error('portal failed', e);

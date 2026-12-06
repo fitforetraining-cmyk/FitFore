@@ -32,8 +32,8 @@ export default async function handler(req, res) {
       customer,
       client_reference_id: user.id,
       line_items: [{ price, quantity: 1 }],
-      success_url: base + '/?checkout=success#setup',
-      cancel_url: base + '/?checkout=cancel#setup',
+      success_url: base + '/app?checkout=success#setup',
+      cancel_url: base + '/app?checkout=cancel#setup',
       allow_promotion_codes: true,
       subscription_data: { metadata: { user_id: user.id } },
     };
