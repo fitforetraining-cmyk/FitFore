@@ -19,6 +19,8 @@ create table if not exists public.subscriptions (
 alter table public.subscriptions enable row level security;
 grant select on table public.subscriptions to authenticated;
 revoke all on table public.subscriptions from anon;
+-- Newer Supabase projects don't grant new tables to the server role automatically.
+grant select, insert, update, delete on table public.subscriptions to service_role;
 
 drop policy if exists "Users read their own subscription" on public.subscriptions;
 create policy "Users read their own subscription" on public.subscriptions
