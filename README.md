@@ -6,7 +6,9 @@ Fitness built for golfers: calorie counting, workout plans and golf training in 
 
 | Piece | What it does |
 | --- | --- |
-| `index.html` | The whole app (Food, Workout, Golf, Week, Goals) plus sign-in |
+| `index.html` | The marketing website (home page). Signed-in visitors are sent to `/app` |
+| `app.html` | The app itself, served at `/app` (Food, Workout, Golf, Week, Goals, sign-in) |
+| `vercel.json` | Serves `app.html` at `/app` |
 | `api/ai.js` | Server function that runs Claude for Estimate calories, Coach me, Build my plan and form tips. Signed-in users only, with a daily limit per user |
 | `api/config.js` | Gives the browser the public Supabase settings |
 | `supabase/schema.sql` | Database tables and privacy rules. Run once in Supabase |
