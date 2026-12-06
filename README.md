@@ -42,3 +42,34 @@ In Supabase → **Authentication → URL Configuration**, set **Site URL** to yo
 ## Tests
 
 `npm test` checks the AI server function (sign-in check, daily limit, task list) with fake network calls.
+
+## Payments (Stripe) — FitFore Pro
+
+Free accounts get everything except the AI features. Pro (or a free trial) unlocks Estimate calories, Coach me, Build my plan and form tips.
+
+| File | What it does |
+| --- | --- |
+| `api/checkout.js` | Starts Stripe Checkout (monthly or yearly, free trial once per account) |
+| `api/portal.js` | Opens Stripe's customer portal (cancel, switch plan, update card, invoices) |
+| `api/prices.js` | Reads your real prices from Stripe for the upgrade screen |
+| `api/stripe-webhook.js` | Stripe tells the app when a trial starts, converts, renews, fails or is canceled |
+| `supabase/002_billing.sql` | `subscriptions` table; AI only for Pro/trial |
+
+### Setup (do it in Test mode first)
+1. **Supabase → SQL Editor:** run `supabase/002_billing.sql`.
+2. **Supabase → Project Settings → API Keys:** copy the **service_role** / **secret** key (server only, never share it).
+3. **Stripe → Product catalog:** create product **FitFore Pro** with two recurring prices (monthly, yearly). Copy each `price_...` ID.
+4. **Stripe → Settings → Billing → Customer portal:** turn it on; allow cancel, switching between your two prices, and updating payment methods.
+5. **Stripe → Developers → Webhooks → Add endpoint:** URL `https://YOUR-SITE/api/stripe-webhook`, events
+   `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`. Copy the **signing secret** (`whsec_...`).
+6. **Vercel → Environment Variables**, then redeploy:
+   - `STRIPE_SECRET_KEY` — `sk_test_...` (later `sk_live_...`)
+   - `STRIPE_WEBHOOK_SECRET` — `whsec_...`
+   - `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY` — the `price_...` IDs
+   - `SUPABASE_SERVICE_ROLE_KEY` — from step 2
+   - optional: `STRIPE_TRIAL_DAYS` (default 7, `0` = no trial), `AI_DAILY_LIMIT_TRIAL` (default 10), `APP_URL` (e.g. `https://fitfore.app`)
+7. Test with card `4242 4242 4242 4242`, any future date, any CVC.
+
+**Give someone Pro for free:** Supabase → Table Editor → `subscriptions` → add a row with their `user_id` and status `comped`.
+
+**Going live:** repeat steps 3–6 in Stripe's live mode (live prices, live webhook, `sk_live_` key) and redeploy.

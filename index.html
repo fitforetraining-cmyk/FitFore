@@ -194,6 +194,17 @@ body.out #auth{display:block}
 .linkb{background:none;border:0;color:var(--ok);font:600 15px Barlow,system-ui,sans-serif;cursor:pointer;padding:10px 0;min-height:44px}
 #amsg{display:none;background:var(--soft);border-radius:12px;padding:10px 14px;margin:10px 0;font-size:14px}
 .legal{text-align:center;font-size:13px;color:var(--mute);padding:0 16px 32px}.legal a{color:var(--mute)}
+.pro{display:inline-block;background:var(--acc);color:#000;font:800 12px/1.4 "Barlow Condensed",sans-serif;letter-spacing:.6px;padding:1px 7px;border-radius:6px;vertical-align:middle;margin-left:4px}
+.btn.lock{background:var(--card);color:var(--ink);border:1.5px dashed var(--acc)}
+.procard{border:2px dashed var(--acc)}
+.upc{background:var(--card);color:var(--ink);border-radius:18px;padding:22px 20px;max-width:420px;width:100%;max-height:92vh;overflow-y:auto}
+.upc h2{margin:10px 0 6px}.upc .btn{width:100%;margin-top:10px}
+.upl{list-style:none;padding:0;margin:12px 0}.upl li{padding:7px 0;border-bottom:1px solid var(--rule)}.upl b{color:var(--ok)}
+.plans{display:grid;gap:8px;margin:12px 0 4px}
+.plan{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;border:2px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:12px;padding:10px 14px;min-height:56px;cursor:pointer;font:500 15px Barlow,system-ui,sans-serif}
+.plan b{font:800 24px "Barlow Condensed",sans-serif;white-space:nowrap}.plan.on{border-color:var(--acc);background:var(--soft)}
+.plan .save{display:inline-block;background:var(--ok);color:#fff;border-radius:6px;font-size:12px;font-weight:700;padding:1px 6px;margin-left:6px}
+.planst{background:var(--soft);border-radius:12px;padding:10px 14px;margin:8px 0}
 </style>
 </head>
 <body>
@@ -206,6 +217,7 @@ body.out #auth{display:block}
   <nav><a href="#food" data-t="food">Food</a><a href="#workout" data-t="workout">Workout</a><a href="#golf" data-t="golf">Golf</a><a href="#week" data-t="week">Week</a><a href="#setup" data-t="setup">Goals</a></nav>
 </header>
 <main>
+  <div id="upwrap"></div>
   <div id="msg"></div>
   <section id="food"></section>
   <section id="workout" class="hide"></section>
@@ -300,6 +312,55 @@ function planDay(d){
 }
 
 /* ---------- render ---------- */
+/* ---------- FitFore Pro (Stripe) ---------- */
+let sub=null,upsell=null,prices=null,upPlan='yearly',upBusy=false,upErr='';
+const PRO_ST=['active','trialing','past_due','comped'];
+const pro=()=>!!(sub&&PRO_ST.includes(sub.status));
+const PRO={estimate:['Estimate calories','Type "2 eggs and toast" and get calories and protein in seconds. No looking anything up.'],
+  coach:['Coach me','Describe what\'s going wrong (slicing, chunking, 3-putts) and get a practice session built to fix it.'],
+  plan:['Build my plan','Paste any workout program and it becomes day-by-day cards you can check off.'],
+  tips:['Form tips','Step-by-step how-to and common mistakes for any exercise in your plan.'],
+  pro:['FitFore Pro','Let FitFore do the work: AI calorie estimates, golf coaching, plan building and form tips.']};
+const LOCK=(k,label,cls)=>`<button class="btn lock${cls?' '+cls:''}" type="button" data-up="${k}">🔒 ${esc(label)}<span class="pro">PRO</span></button>`;
+const PROCARD=k=>`<div class="card procard"><h2>${PRO[k][0]}<span class="pro">PRO</span></h2><p>${PRO[k][1]}</p><div class="btns"><button class="btn hot" data-up="${k}">Unlock with Pro</button></div></div>`;
+const money=p=>p?(p.amount/100).toLocaleString(undefined,{style:'currency',currency:String(p.currency||'usd').toUpperCase()}):'';
+const per=p=>p&&p.interval==='year'?'year':'month';
+const fdate=t=>t?new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'';
+async function loadSub(){try{const{data,error}=await sb.from('subscriptions').select('status,price_id,current_period_end,trial_end,cancel_at_period_end,trial_used').maybeSingle();if(!error)sub=data||null}catch(e){}}
+async function openUpsell(k){upsell=k;upErr='';render();
+  if(!prices){try{const r=await fetch('/api/prices');const j=await r.json();if(!r.ok)throw 0;prices=j;if(!j.yearly)upPlan='monthly'}catch(e){upErr='Pro isn\'t available just yet. Check back soon.'}render()}}
+async function goCheckout(){if(upBusy)return;upBusy=true;upErr='';render();
+  try{const j=await api('/api/checkout',{plan:upPlan});location.href=j.url;return}
+  catch(e){upErr=e.code==='already'?'You already have Pro. Reloading…':'Couldn\'t open checkout. Try again.';if(e.code==='already'){await loadSub();setTimeout(()=>{upsell=null;render()},1200)}}
+  upBusy=false;render()}
+async function goPortal(b){b.disabled=true;try{const j=await api('/api/portal',{});location.href=j.url}catch(e){b.disabled=false;note('Couldn\'t open subscription settings. Try again.')}}
+function upsellUI(){
+  const w=$('#upwrap');if(!upsell||!PRO[upsell]){w.innerHTML='';return}
+  const P=prices||{},m=P.monthly,y=P.yearly,trial=num(P.trialDays)>0&&!(sub&&sub.trial_used);
+  const save=m&&y&&m.amount?Math.round((1-y.amount/(m.amount*12))*100):0,chosen=P[upPlan]||m||y;
+  const end=new Date();end.setDate(end.getDate()+num(P.trialDays));
+  w.innerHTML=`<div class="lb" role="dialog" aria-label="FitFore Pro" id="upbg"><div class="upc"><span class="pro">FITFORE PRO</span>
+    <h2>${upsell==='pro'?'Upgrade to FitFore Pro':esc(PRO[upsell][0])+' is a Pro feature'}</h2><p class="note">${esc(PRO[upsell][1])}</p>
+    <ul class="upl"><li><b>✓</b> Estimate calories from plain words</li><li><b>✓</b> Coach me: golf sessions built around your misses</li><li><b>✓</b> Build my plan from any program</li><li><b>✓</b> Form tips for every exercise</li><li><b>✓</b> Everything in Free</li></ul>
+    ${upErr?`<p class="planst">${esc(upErr)}</p>`:!prices?'<p class="note">Loading prices…</p>':`<div class="plans" role="radiogroup" aria-label="Billing">
+      ${y?`<button class="plan${upPlan==='yearly'?' on':''}" data-plan="yearly" role="radio" aria-checked="${upPlan==='yearly'}"><span>Yearly${save>0?`<span class="save">Save ${save}%</span>`:''}${m?`<br><span class="note">${money({...y,amount:Math.round(y.amount/12)})} a month</span>`:''}</span><b>${money(y)}<span class="note"> /yr</span></b></button>`:''}
+      ${m?`<button class="plan${upPlan==='monthly'?' on':''}" data-plan="monthly" role="radio" aria-checked="${upPlan==='monthly'}"><span>Monthly</span><b>${money(m)}<span class="note"> /mo</span></b></button>`:''}</div>
+      <button class="btn hot big" id="upgo"${upBusy?' disabled':''}>${upBusy?'Opening checkout…':trial?`Start ${num(P.trialDays)}-day free trial`:'Upgrade to Pro'}</button>
+      <p class="note">${trial?`Free until ${fdate(end)}, then ${money(chosen)} a ${per(chosen)}. Cancel anytime before then and you won't be charged.`:`${money(chosen)} a ${per(chosen)}. Cancel anytime.`} Secure checkout by Stripe.</p>`}
+    <button class="btn alt" id="upx">Not now</button></div></div>`;
+}
+function planCard(){
+  const st=sub&&sub.status;let h='<div class="card"><h2>Your plan</h2>';
+  if(st==='trialing')h+=`<div class="planst"><b>FitFore Pro trial</b><span class="pro">PRO</span><br>${sub.cancel_at_period_end?`Ends ${fdate(sub.trial_end)}. You won't be charged.`:`Free until ${fdate(sub.trial_end)}, then your plan starts automatically.`}</div>`;
+  else if(st==='active')h+=`<div class="planst"><b>FitFore Pro</b><span class="pro">PRO</span><br>${sub.cancel_at_period_end?`Cancels on ${fdate(sub.current_period_end)}. You keep Pro until then.`:`Renews ${fdate(sub.current_period_end)}.`}</div>`;
+  else if(st==='past_due')h+=`<div class="planst"><b>Payment problem</b><br>Your last payment didn't go through. Update your card to keep Pro.</div>`;
+  else if(st==='comped')h+=`<div class="planst"><b>FitFore Pro</b><span class="pro">PRO</span><br>Complimentary.</div>`;
+  else h+=`<div class="planst"><b>Free</b><br>Log food, workouts and golf, track your progress. Upgrade for AI calorie estimates, golf coaching, plan building and form tips.</div>`;
+  h+='<div class="btns">';
+  if(pro()&&st!=='comped')h+=`<button class="btn alt" id="portal">${st==='past_due'?'Update card':'Manage subscription'}</button>`;
+  if(!pro())h+=`<button class="btn hot" data-up="pro">${sub&&sub.trial_used?'Upgrade to Pro':'Try Pro free'}</button>${sub&&['canceled','unpaid','incomplete_expired'].includes(st)?'<button class="btn alt" id="portal">Billing history</button>':''}`;
+  return h+'</div></div>';
+}
 function render(){
   const a=document.activeElement;
   if(a&&a.closest&&a.closest('main')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox'&&a.type!=='file'){dirty=true;return}
@@ -310,6 +371,7 @@ function render(){
   document.querySelectorAll('nav a').forEach(x=>x.classList.toggle('on',x.dataset.t===tab));
   const rk=runningDay();$('#pill').classList.toggle('hide',!rk||(tab==='workout'&&rk===dk()));if(rk){$('#pill').dataset.day=rk;$('#pillt').textContent=fmtT(tEl(S.days[rk].timer))}
   for(const id of ['food','workout','golf','week','setup'])$('#'+id).classList.toggle('hide',id!==tab);
+  upsellUI();
   ({food:rFood,workout:rWork,golf:rGolf,week:rWeek,setup:rSetup})[tab]();
 }
 
@@ -348,9 +410,9 @@ function rFood(){
       </div>
       <div class="btns">
         <button class="btn" type="submit">Add</button>
-        ${sample?`<button class="btn hot" type="button" id="estb"${busyAI?' disabled':''}>${busyAI?'Estimating…':'Estimate calories for me'}</button>`:''}
+        ${!pro()?LOCK('estimate','Estimate calories for me'):sample?`<button class="btn hot" type="button" id="estb"${busyAI?' disabled':''}>${busyAI?'Estimating…':'Estimate calories for me'}</button>`:''}
       </div>
-      <p class="note">${sample?'Type what you ate in plain words and tap Estimate, or enter the calories yourself and tap Add.':'Enter a food and its calories, then tap Add.'}</p>
+      <p class="note">${sample&&pro()?'Type what you ate in plain words and tap Estimate, or enter the calories yourself and tap Add.':(pro()?'Enter a food and its calories, then tap Add.':'Enter a food and its calories, then tap Add. With Pro, just type what you ate and FitFore works out the calories.')}</p>
     </form>
     ${est?`<div class="est edit"><b>Estimate — check and adjust</b>${est.map((e,i)=>`<div class="item"><span class="n">${esc(e.name)}</span><span class="k"><input data-ei="${i}" type="number" inputmode="numeric" value="${Math.round(num(e.cal))}" aria-label="Calories for ${esc(e.name)}"></span></div>`).join('')}
       <div class="btns"><button class="btn" id="estok">Add all</button><button class="btn alt" id="estno">Discard</button></div>
@@ -384,7 +446,7 @@ function rWork(){
   const d=dayOf(dk()),days=S.plan.days||[],pd=planDay(d);
   let h=timerCard(d)+`<div class="card"><h2>${pd?esc(pd.name):'Workout'}</h2>`;
   if(!days.length){
-    h+=`<p>Your plan is empty. ${sample?'Paste your workout plan below and it will be turned into day-by-day cards, or build it yourself.':'Tap Edit plan to add your training days.'}</p>`;
+    h+=`<p>Your plan is empty. ${sample&&pro()?'Paste your workout plan below and it will be turned into day-by-day cards, or build it yourself.':'Tap Edit plan to add your training days.'}</p>`;
   }else{
     h+=`<div class="chips">${days.map(x=>`<button class="chip${pd&&pd.id===x.id?' on':''}" data-pick="${esc(x.id)}">${esc(x.name)}${x.weekday!==''&&x.weekday!=null?' · '+DAYS[x.weekday]:''}</button>`).join('')}<button class="chip${!pd?' on':''}" data-pick="rest">Rest day</button></div>`;
     if(pd){
@@ -399,7 +461,7 @@ function rWork(){
           <input class="w" data-lift="${esc(k)}" inputmode="decimal" enterkeyhint="done" value="${esc((d.lifts||{})[k]||'')}" placeholder="${esc(e.target||'lb')}" aria-label="Weight used for ${esc(e.name)}">
           <details class="how"><summary>How to do it</summary><div class="howb">
             <div>${e.tips?`<ol>${e.tips.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${e.tips.mistakes&&e.tips.mistakes.length?`<p class="note"><b>Avoid:</b> ${e.tips.mistakes.map(esc).join(' · ')}</p>`:''}`:F?`<ul>${F.c.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
-            ${!e.tips&&sample?`<button class="btn alt sm" data-tips="${pdi}:${i}"${busyAI?' disabled':''}>${busyAI?'Getting tips…':F?'More tips for this exercise':'Get form tips'}</button>`:''}
+            ${!e.tips&&!pro()?LOCK('tips',F?'More tips for this exercise':'Get form tips','sm'):!e.tips&&sample?`<button class="btn alt sm" data-tips="${pdi}:${i}"${busyAI?' disabled':''}>${busyAI?'Getting tips…':F?'More tips for this exercise':'Get form tips'}</button>`:''}
             <p><a class="vid" href="${vid(e.name)}" target="_blank" rel="noopener">Watch a video demo ↗</a></p></div></div></details></div>`}).join('');
     }else h+='<p class="note">No workout set for this day. Pick one above if you trained.</p>';
   }
@@ -407,7 +469,8 @@ function rWork(){
   const rc=d.recovery||{},rn=REC.filter(r=>rc[r[0]]).length;
   h+=`<div class="card"><h2>Recovery</h2><p class="note">${rn?`${rn} of ${REC.length} done ${dk()===key(new Date())?'today':'this day'}`:'Check off what you did to recover.'}</p>
     ${REC.map(([k,n,t])=>`<label class="rec${rc[k]?' on':''}"><input type="checkbox" data-rec="${k}"${rc[k]?' checked':''}><span><b>${n}</b><span class="note">${t}</span></span></label>`).join('')}</div>`;
-  if(sample)h+=`<div class="card"><h2>Paste your plan</h2><label for="pp">Paste or type your program any way you have it</label>
+  if(!pro())h+=PROCARD('plan');
+  else if(sample)h+=`<div class="card"><h2>Paste your plan</h2><label for="pp">Paste or type your program any way you have it</label>
     <textarea id="pp" placeholder="Mon – Push: bench 4x8, incline DB 3x10, shoulder press 3x10…"></textarea>
     <div class="btns"><button class="btn hot" id="ppb"${busyAI?' disabled':''}>${busyAI?'Building…':'Build my plan'}</button></div>
     <p class="note">New days are added to whatever is already in your plan.</p></div>`;
@@ -548,6 +611,7 @@ function rSetup(){
       ${c.low?`<p class="note">Held at ${c.floor.toLocaleString()} — going lower than that isn't recommended without a doctor.</p>`:''}
       <div class="btns"><button class="btn" id="usec" data-v="${c.t}">Use ${c.t.toLocaleString()} as my goal</button></div>`:'<p class="note">Add your weight to get a suggestion.</p>'}
     <p class="note">Uses the Mifflin-St Jeor formula. It's a starting point: if your weight isn't moving as expected after 2–3 weeks, adjust by 100–200 calories.</p></div>
+  ${planCard()}
   <div class="card"><h2>Account</h2><p class="note">Signed in as <b>${esc(user&&user.email||'')}</b></p>
     <div class="btns"><button class="btn alt" id="signout">Sign out</button><label class="btn alt fbtn">Import data<input type="file" accept=".json,application/json" data-import hidden></label><button class="btn alt" id="wipe">Delete all my data</button></div>
     <p class="note">Import adds a FitFore data file to your account. Anything with the same date is replaced.</p>
@@ -841,7 +905,8 @@ function rGolf(){
       <div class="btns"><button class="btn hot" id="glogp"${g.logged?' disabled':''}>${g.logged?'Logged':'Log this session'}</button><button class="btn alt" id="gclr">Clear plan</button></div></div>`;
   }
   h+=`</div>`;
-  if(sample)h+=`<div class="card"><h2>Coach me</h2><label for="gc">What's going wrong, or what do you want to work on?</label>
+  if(!pro())h+=PROCARD('coach');
+  else if(sample)h+=`<div class="card"><h2>Coach me</h2><label for="gc">What's going wrong, or what do you want to work on?</label>
     <textarea id="gc" placeholder="Slicing my driver, chunking chips, 3-putting a lot. I have about ${gMin} minutes at the range."></textarea>
     <div class="btns"><button class="btn hot" id="gcb"${busyAI?' disabled':''}>${busyAI?'Building your session…':'Build my session'}</button></div>
     <p class="note">Builds a ${gMin}-minute session aimed at your problem. It replaces the plan above.</p></div>`;
@@ -916,6 +981,7 @@ async function buildPlan(){
 }
 function handleAI(e){const c=e&&e.code;
   if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(c)){sample=null;note('Estimating isn\'t available here, so enter calories yourself.')}
+  else if(c==='pro'){loadSub().then(()=>{if(!pro())openUpsell('pro');else render()})}
   else if(c==='limit')note('You\'ve used today\'s AI requests. They reset tomorrow; you can still enter calories yourself.');
   else if(c==='auth')note('Your sign-in expired. Sign out and back in, then try again.');
   else if(c==='rate_limited')note('Too many requests just now — give it a minute.');
@@ -924,9 +990,15 @@ function handleAI(e){const c=e&&e.code;
 /* ---------- events ---------- */
 document.addEventListener('submit',e=>{if(e.target.id!=='ff')return;e.preventDefault();
   const n=$('#fn').value.trim(),c=$('#fc').value;if(!n)return;
-  if(c===''&&sample){estimate();return}
+  if(c===''&&sample&&pro()){estimate();return}
+  if(c===''&&!pro()){note('Add the calories, or tap Estimate calories to see FitFore Pro.');return}
   document.activeElement.blur();addItems([{name:n,cal:c,p:$('#fp').value}],$('#fm').value);});
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset;
+document.addEventListener('click',e=>{if(e.target.id==='upbg'){upsell=null;render();return}const b=e.target.closest('button');if(!b)return;const D=b.dataset;
+  if(D.up){openUpsell(D.up);return}
+  if(D.plan){upPlan=D.plan;render();return}
+  if(b.id==='upgo'){goCheckout();return}
+  if(b.id==='upx'){upsell=null;render();return}
+  if(b.id==='portal'){goPortal(b);return}
   if(b.id==='prev'){cur.setDate(cur.getDate()-1);est=null;render()}
   else if(b.id==='next'){cur.setDate(cur.getDate()+1);est=null;render()}
   else if(b.id==='estb')estimate();
@@ -1039,7 +1111,7 @@ document.addEventListener('input',e=>{const t=e.target,D=t.dataset;if(!scD)retur
   if(D.scd!=null){scD[D.scd]=t.value;if(D.scd==='course'&&scD.meta&&scD.meta.id)scD.meta=null}
   else if(t.id==='csq')cq=t.value;else if(D.scside!=null)scD.sides[D.scside].name=t.value;else if(D.scmem!=null)scD.sides[D.scmem].members=t.value});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='csq'){e.preventDefault();const b=$('#csgo');if(b)b.click();return}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&bigPhoto){bigPhoto=null;render()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&upsell){upsell=null;render()}else if(e.key==='Escape'&&bigPhoto){bigPhoto=null;render()}});
 document.addEventListener('click',e=>{const p=e.target.closest('#pill');if(!p)return;e.preventDefault();cur=new Date(p.dataset.day+'T12:00');if(location.hash!=='#workout')location.hash='workout';else render()});
 setInterval(()=>{document.querySelectorAll('[data-tick]').forEach(el=>{const d=S.days[el.dataset.tick];if(d&&d.timer)el.textContent=fmtT(tEl(d.timer))});
   const rk=runningDay();if(rk)$('#pillt').textContent=fmtT(tEl(S.days[rk].timer));},1000);
@@ -1148,16 +1220,22 @@ async function signedIn(u){
   if(user&&user.id===u.id)return;user=u;
   aMsg('Loading your log…');
   try{await loadAll()}catch(e){user=null;showErr('Couldn\'t load your data.',e);return}
+  await loadSub();
   db=makeDb();
   sample={run:async(task,input)=>{const j=await api('/api/ai',{task,input});return j.result}};
   showAuth(false);note('');render();
+  const ck=new URLSearchParams(location.search).get('checkout');
+  if(ck){history.replaceState(null,'',location.pathname+location.hash);
+    if(ck==='cancel')note('Checkout canceled. You\'re still on the free plan.');
+    else{note('Finishing your upgrade…');for(let i=0;i<15&&!pro();i++){await new Promise(r=>setTimeout(r,2000));await loadSub()}
+      note(pro()?(sub.status==='trialing'?'Your FitFore Pro trial has started. Enjoy!':'Welcome to FitFore Pro!'):'Payment received. Pro will switch on in a minute; reload if it doesn\'t.');render()}}
   try{backfillRounds()}catch(e){}
 }
 function showErr(msg,e){showAuth(true);const d=e&&(e.message||e.code||String(e));
   A.innerHTML=`<div class="card"><h2>Something went wrong</h2><p>${esc(msg)}</p>${d?`<p class="note">Details: ${esc(d)}</p>`:''}
     <div class="btns"><button class="btn hot" data-retry>Try again</button>${sb?'<button class="btn alt" data-so>Sign out</button>':''}</div></div>`}
 A.addEventListener('click',e=>{if(e.target.closest('[data-retry]'))location.reload();else if(e.target.closest('[data-so]'))sb.auth.signOut().finally(()=>location.reload())});
-function signedOut(){user=null;db=null;sample=null;est=null;editing=false;resetState();showAuth(true);authUI('in')}
+function signedOut(){user=null;db=null;sample=null;sub=null;upsell=null;est=null;editing=false;resetState();showAuth(true);authUI('in')}
 
 (async()=>{
   showAuth(true);A.innerHTML='<p class="note" style="text-align:center">Loading…</p>';

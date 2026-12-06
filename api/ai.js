@@ -6,6 +6,7 @@ const MODELS = {
   default: process.env.AI_MODEL_DEFAULT || 'claude-sonnet-5-5',
 };
 const DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT || 30);
+const TRIAL_LIMIT = Number(process.env.AI_DAILY_LIMIT_TRIAL || 10);
 
 const str = (v, max) => String(v ?? '').slice(0, max);
 const clamp = (v, lo, hi, d) => {
@@ -85,7 +86,7 @@ export default async function handler(req, res) {
   const input = body.input && typeof body.input === 'object' ? body.input : {};
 
   // Check the user's sign-in and count this request against their daily limit.
-  let used;
+  let used, credit;
   try {
     const r = await fetch(SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/rpc/use_ai_credit', {
       method: 'POST',
@@ -98,11 +99,16 @@ export default async function handler(req, res) {
     });
     if (r.status === 401 || r.status === 403) return fail(res, 401, 'auth', 'Your sign-in expired.');
     if (!r.ok) return fail(res, 500, 'failed', 'Could not check your account.');
-    used = Number(await r.json());
+    credit = await r.json();
+    // Older database (before billing): the function returned a plain number.
+    if (typeof credit === 'number') credit = { pro: true, status: 'active', count: credit };
+    used = Number(credit && credit.count);
   } catch {
     return fail(res, 500, 'failed', 'Could not check your account.');
   }
-  if (!(used <= DAILY_LIMIT)) return fail(res, 429, 'limit', 'Daily AI limit reached.');
+  if (!credit || !credit.pro) return fail(res, 402, 'pro', 'This is a FitFore Pro feature.');
+  const limit = credit.status === 'trialing' ? TRIAL_LIMIT : DAILY_LIMIT;
+  if (!(used <= limit)) return fail(res, 429, 'limit', 'Daily AI limit reached.');
 
   try {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
