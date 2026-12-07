@@ -985,7 +985,7 @@ function handleAI(e){const c=e&&e.code;
   else if(c==='limit')note('You\'ve used today\'s AI requests. They reset tomorrow; you can still enter calories yourself.');
   else if(c==='auth')note('Your sign-in expired. Sign out and back in, then try again.');
   else if(c==='rate_limited')note('Too many requests just now — give it a minute.');
-  else if(c!=='cancelled')note('That didn\'t work. Try again in a moment.');}
+  else if(c!=='cancelled')note('That didn\'t work. Try again in a moment.'+(e&&e.message&&e.message!=='Request failed'?' ('+e.message+')':''));}
 
 /* ---------- events ---------- */
 document.addEventListener('submit',e=>{if(e.target.id!=='ff')return;e.preventDefault();

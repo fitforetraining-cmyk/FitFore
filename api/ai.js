@@ -126,8 +126,15 @@ export default async function handler(req, res) {
     });
     if (r.status === 429 || r.status === 529) return fail(res, 429, 'rate_limited', 'Busy right now.');
     if (!r.ok) {
-      console.error('Anthropic error', r.status, (await r.text()).slice(0, 500));
-      return fail(res, 502, 'failed', 'The AI request failed.');
+      const detail = (await r.text()).slice(0, 500);
+      console.error('Anthropic error', r.status, detail);
+      if (/credit balance|billing|spend limit|usage limit/i.test(detail))
+        return fail(res, 502, 'ai_billing', 'The AI account is out of credit (Anthropic ' + r.status + ').');
+      if (r.status === 401 || r.status === 403)
+        return fail(res, 502, 'ai_key', 'The AI key was rejected (Anthropic ' + r.status + ').');
+      if (r.status === 404 || /model/i.test(detail))
+        return fail(res, 502, 'ai_model', 'The AI model name was not accepted (Anthropic ' + r.status + ').');
+      return fail(res, 502, 'failed', 'The AI request failed (Anthropic ' + r.status + ').');
     }
     const data = await r.json();
     const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
