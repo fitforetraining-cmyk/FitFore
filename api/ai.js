@@ -17,14 +17,14 @@ const clamp = (v, lo, hi, d) => {
 export const TASKS = {
   estimate: {
     tier: 'quick',
-    maxTokens: 800,
+    maxTokens: 2000,
     prompt: (i) =>
       'Estimate nutrition for this food log entry from a person tracking calories. Split it into separate foods. Use typical US portion sizes when the amount is not given, and include cooking fats or condiments that are mentioned. Reply with only JSON like {"items":[{"name":"2 large eggs, scrambled","cal":180,"p":12}]} where cal is calories and p is grams of protein, both whole numbers.\n\nEntry: ' +
       str(i.text, 1500),
   },
   tips: {
     tier: 'quick',
-    maxTokens: 500,
+    maxTokens: 1500,
     prompt: (i) =>
       'Give concise coaching for the strength exercise "' +
       str(i.name, 80) +
@@ -32,7 +32,7 @@ export const TASKS = {
   },
   coach: {
     tier: 'default',
-    maxTokens: 1500,
+    maxTokens: 4000,
     prompt: (i) => {
       const min = clamp(i.minutes, 10, 180, 45);
       return (
@@ -46,7 +46,7 @@ export const TASKS = {
   },
   plan: {
     tier: 'default',
-    maxTokens: 4000,
+    maxTokens: 8000,
     prompt: (i) =>
       'Turn this workout plan into structured training days. Keep the person\'s own exercise names, sets, reps and notes; do not add exercises they did not list. weekday is 0=Sunday through 6=Saturday, or null if no day is given. Reply with only JSON like {"days":[{"name":"Push","focus":"chest, shoulders, triceps","weekday":1,"exercises":[{"name":"Bench press","sets":"4","reps":"8","note":"last set to failure"}]}]}\n\nPlan:\n' +
       str(i.text, 12000),
@@ -111,36 +111,42 @@ export default async function handler(req, res) {
   if (!(used <= limit)) return fail(res, 429, 'limit', 'Daily AI limit reached.');
 
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: MODELS[task.tier],
-        max_tokens: task.maxTokens,
-        messages: [{ role: 'user', content: task.prompt(input) }],
-      }),
-    });
-    if (r.status === 429 || r.status === 529) return fail(res, 429, 'rate_limited', 'Busy right now.');
-    if (!r.ok) {
-      const detail = (await r.text()).slice(0, 500);
-      console.error('Anthropic error', r.status, detail);
-      if (/credit balance|billing|spend limit|usage limit/i.test(detail))
-        return fail(res, 502, 'ai_billing', 'The AI account is out of credit (Anthropic ' + r.status + ').');
-      if (r.status === 401 || r.status === 403)
-        return fail(res, 502, 'ai_key', 'The AI key was rejected (Anthropic ' + r.status + ').');
-      if (r.status === 404 || /model/i.test(detail))
-        return fail(res, 502, 'ai_model', 'The AI model name was not accepted (Anthropic ' + r.status + ').');
-      return fail(res, 502, 'failed', 'The AI request failed (Anthropic ' + r.status + ').');
+    // Up to two attempts: if the first reply isn't readable JSON, ask once more.
+    let last = '';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': ANTHROPIC_API_KEY,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: MODELS[task.tier],
+          max_tokens: task.maxTokens,
+          messages: [{ role: 'user', content: task.prompt(input) + (attempt ? '\n\nReply with the JSON object only, no other text.' : '') }],
+        }),
+      });
+      if (r.status === 429 || r.status === 529) return fail(res, 429, 'rate_limited', 'Busy right now.');
+      if (!r.ok) {
+        const detail = (await r.text()).slice(0, 500);
+        console.error('Anthropic error', r.status, detail);
+        if (/credit balance|billing|spend limit|usage limit/i.test(detail))
+          return fail(res, 502, 'ai_billing', 'The AI account is out of credit (Anthropic ' + r.status + ').');
+        if (r.status === 401 || r.status === 403)
+          return fail(res, 502, 'ai_key', 'The AI key was rejected (Anthropic ' + r.status + ').');
+        if (r.status === 404 || /model/i.test(detail))
+          return fail(res, 502, 'ai_model', 'The AI model name was not accepted (Anthropic ' + r.status + ').');
+        return fail(res, 502, 'failed', 'The AI request failed (Anthropic ' + r.status + ').');
+      }
+      const data = await r.json();
+      const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+      const result = parseJson(text);
+      if (result) return res.status(200).json({ result });
+      last = 'stop: ' + data.stop_reason + ', blocks: ' + (data.content || []).map((c) => c.type).join('+') + ', chars: ' + text.length;
+      console.error('Unreadable AI reply', data.model, last, text.slice(0, 300));
     }
-    const data = await r.json();
-    const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
-    const result = parseJson(text);
-    if (!result) return fail(res, 502, 'failed', 'The AI reply could not be read.');
-    return res.status(200).json({ result });
+    return fail(res, 502, 'failed', 'The AI reply could not be read (' + last + ').');
   } catch (e) {
     console.error('AI call failed', e);
     return fail(res, 502, 'failed', 'The AI request failed.');
