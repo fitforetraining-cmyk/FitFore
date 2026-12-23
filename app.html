@@ -68,6 +68,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .ex .sr{font:700 18px "Barlow Condensed";color:var(--ok);white-space:nowrap}
 .ex.done .nm{text-decoration:line-through;color:var(--mute)}
 .ex input.w{padding:8px;text-align:right}
+.last{display:inline-block;margin-top:4px;background:var(--soft);border:0;border-radius:999px;padding:4px 10px;min-height:30px;font:500 13px Barlow,system-ui,sans-serif;color:var(--ink);cursor:pointer;text-align:left}.last b{font-weight:700}.last span{color:var(--mute)}.last:disabled{cursor:default;background:none;padding-left:0}
 .edit{border:1px dashed var(--rule);border-radius:12px;padding:12px;margin-top:12px}
 .hc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center;margin:6px 0 10px}
 .hc div:first-child b{color:var(--ok);font-size:52px}.hc b{display:block;font:800 34px/1 "Barlow Condensed",sans-serif}.hc span{font-size:13px;color:var(--mute)}
@@ -303,6 +304,17 @@ function libPanel(di,dname){return`<div class="lib"><div class="libh"><b>Exercis
   <div class="libf"><button class="btn hot" id="libadd" data-day="${di}"${libSel.size?'':' disabled'}>${libSel.size?`Add ${libSel.size} to ${esc(dname||'this day')}`:'Tap exercises to select them'}</button>${libSel.size?'<button class="btn alt" id="libclr">Clear</button>':''}</div></div>`}
 const REC=[['massage','Massage','Sports massage, massage gun or foam rolling'],['redlight','Red light therapy','Panel or bed session'],['sauna','Sauna','Traditional or infrared']];
 const xk=(pd,e,i)=>pd.id+':'+(e.id||i);
+/* Last weight used for an exercise before the day being viewed: same plan exercise first, else same name. */
+function lastLift(k,name){
+  const nm=String(name||'').trim().toLowerCase(),today=dk();
+  for(const day of Object.keys(S.days).filter(x=>x<today).sort().reverse()){
+    const d=S.days[day],l=d.lifts||{};
+    if(l[k]&&String(l[k]).trim())return{v:String(l[k]).trim(),day};
+    if(nm&&d.liftN)for(const kk in d.liftN)if(String(d.liftN[kk]).trim().toLowerCase()===nm&&l[kk]&&String(l[kk]).trim())return{v:String(l[kk]).trim(),day};
+  }
+  return null;
+}
+const lbs=v=>/^[\d.]+$/.test(v)?v+' lb':v;
 function savePlan(p){(p.days||[]).forEach(d=>{d.id=d.id||uid();d.exercises=d.exercises||[];d.exercises.forEach(e=>{e.id=e.id||uid()})});put('app/plan',p)}
 const newEx=()=>({id:uid(),name:'',sets:'3',reps:'10',target:'',rest:'',note:''});
 function planDay(d){
@@ -454,11 +466,12 @@ function rWork(){
       const ex=pd.exercises||[],done=ex.filter((e,i)=>d.done&&d.done[xk(pd,e,i)]).length;
       h+=`<p class="note"><b>${done} of ${ex.length}</b> exercises done</p>`;
       const pdi=days.indexOf(pd);
-      h+=ex.map((e,i)=>{const k=xk(pd,e,i),on=d.done&&d.done[k],fk=figOf(e),F=FIG[fk];return`<div class="ex${on?' done':''}">
+      h+=ex.map((e,i)=>{const k=xk(pd,e,i),on=d.done&&d.done[k],fk=figOf(e),F=FIG[fk],cw=String((d.lifts||{})[k]||'').trim(),ll=lastLift(k,e.name);return`<div class="ex${on?' done':''}">
         <input type="checkbox" data-done="${esc(k)}"${on?' checked':''} aria-label="Done: ${esc(e.name)}">
         <div><div class="xt"><div><div class="nm">${esc(e.name)}</div><span class="sr">${esc(e.sets||'')}${e.sets&&e.reps?' × ':''}${esc(e.reps||'')}</span>${e.target?` <span class="note">· ${esc(e.target)}${/^[\d.]+$/.test(e.target)?' lb':''}</span>`:''}${e.rest?` <span class="note">· rest ${esc(e.rest)}${/^\d+$/.test(e.rest)?'s':''}</span>`:''}${e.note?`<div class="note">${esc(e.note)}</div>`:''}</div></div>
+          ${ll?`<button class="last" data-uselast="${esc(k)}" data-lv="${esc(ll.v)}" data-ln="${esc(e.name)}"${cw?' disabled':''} aria-label="Last time ${esc(lbs(ll.v))}${cw?'':', tap to use'}">Last: <b>${esc(lbs(ll.v))}</b> · ${esc(new Date(ll.day+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}))}${cw?'':' <span>· tap to use</span>'}</button>`:''}
           </div>
-          <input class="w" data-lift="${esc(k)}" inputmode="decimal" enterkeyhint="done" value="${esc((d.lifts||{})[k]||'')}" placeholder="${esc(e.target||'lb')}" aria-label="Weight used for ${esc(e.name)}">
+          <input class="w" data-lift="${esc(k)}" data-ln="${esc(e.name)}" inputmode="decimal" enterkeyhint="done" value="${esc(cw)}" placeholder="${esc(ll?ll.v:(e.target||'lb'))}" aria-label="Weight used for ${esc(e.name)}">
           <details class="how"><summary>How to do it</summary><div class="howb">
             <div>${e.tips?`<ol>${e.tips.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${e.tips.mistakes&&e.tips.mistakes.length?`<p class="note"><b>Avoid:</b> ${e.tips.mistakes.map(esc).join(' · ')}</p>`:''}`:F?`<ul>${F.c.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
             ${!e.tips&&!pro()?LOCK('tips',F?'More tips for this exercise':'Get form tips','sm'):!e.tips&&sample?`<button class="btn alt sm" data-tips="${pdi}:${i}"${busyAI?' disabled':''}>${busyAI?'Getting tips…':F?'More tips for this exercise':'Get form tips'}</button>`:''}
@@ -1008,6 +1021,7 @@ document.addEventListener('click',e=>{if(e.target.id==='upbg'){upsell=null;rende
   else if(D.del)editDay(d=>d.items=d.items.filter(i=>i.id!==D.del));
   else if(D.pick)editDay(d=>{d.wd=D.pick==='rest'?'rest':D.pick});
   else if(b.id==='edt'){editing=!editing;render()}
+  else if(D.uselast){editDay(d=>{d.lifts[D.uselast]=String(D.lv).slice(0,20);d.liftN=d.liftN||{};if(D.ln)d.liftN[D.uselast]=String(D.ln).slice(0,80)})}
   else if(b.id==='ppb')buildPlan();
   else if(b.id==='scnew'){cq='';cres=null;cdet=null;cerr='';scD=newDraft();const me=(S.settings.name||'').trim();if(me)scD.sides[0].name=me;render()}
   else if(b.id==='sccancel'){scD=null;render()}
@@ -1122,7 +1136,7 @@ function fieldSave(e){const t=e.target,D=t.dataset;
   else if(D.rec){editDay(d=>{d.recovery={...(d.recovery||{}),[D.rec]:t.checked}})}
   else if(D.gd!=null)editDay(d=>{d.golf.done=d.golf.done||{};d.golf.done[D.gd]=t.checked});
   else if(D.gtype!=null){gType=t.value;t.blur();render()}
-  else if(D.lift!=null)editDay(d=>{d.lifts[D.lift]=t.value.slice(0,20)});
+  else if(D.lift!=null)editDay(d=>{d.lifts[D.lift]=t.value.slice(0,20);d.liftN=d.liftN||{};if(D.ln)d.liftN[D.lift]=String(D.ln).slice(0,80)});
   else if(D.s){const s=cl(S.settings);s[D.s]=(t.tagName==='SELECT'&&D.s==='sex')||t.type==='date'?t.value:num(t.value,'');
     if(D.s==='goalWeight'&&num(t.value)&&!num(s.startWeight)){const c=firstWeight();if(c)s.startWeight=c}put('app/settings',s)}
   else if(D.pd!=null){const p=cl(S.plan);p.days[D.pd][D.f]=t.value.slice(0,200);savePlan(p)}
